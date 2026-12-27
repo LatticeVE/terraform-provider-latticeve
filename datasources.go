@@ -1,0 +1,505 @@
+package main
+
+import (
+	"context"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+type listDataSourceConfig struct {
+	description string
+	parents     []attrSpec
+	path        func(*schema.ResourceData) string
+	wrapper     string
+	items       []attrSpec
+	transform   func(map[string]any)
+	filter      func(map[string]any, *schema.ResourceData) bool
+}
+
+func computedAttrs(attrs []attrSpec) []attrSpec {
+	out := make([]attrSpec, len(attrs))
+	for i := range attrs {
+		a := attrs[i]
+		a.reqFlag = false
+		a.optFlag = false
+		a.compFlag = true
+		a.replaceFlag = false
+		a.defVal = nil
+		a.noSend = true
+		a.noCreate = true
+		a.noUpdate = true
+		if len(a.elemFields) > 0 {
+			a.elemFields = computedAttrs(a.elemFields)
+		}
+		out[i] = a
+	}
+	return out
+}
+
+func newListDataSource(cfg listDataSourceConfig) *schema.Resource {
+	parents := append([]attrSpec{}, cfg.parents...)
+	parents = append(parents,
+		field(kindString, "id").optional().desc("Filter results by resource UUID."),
+		field(kindString, "name").optional().desc("Filter results by resource name."),
+	)
+	parentSchema := buildSchema(parents)
+	itemSchema := &schema.Schema{
+		Type:     schema.TypeList,
+		Computed: true,
+		Elem:     &schema.Resource{Schema: buildSchema(computedAttrs(cfg.items))},
+	}
+	parentSchema["items"] = itemSchema
+
+	return &schema.Resource{
+		Description: cfg.description,
+		Schema:      parentSchema,
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			client := meta.(*Client)
+			data, err := client.Get(ctx, cfg.path(d), nil)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			rawItems, err := listItems(data, cfg.wrapper)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			filterID := toString(d.Get("id"))
+			filterName := toString(d.Get("name"))
+			filtered := make([]map[string]any, 0, len(rawItems))
+			for _, item := range rawItems {
+				if filterID != "" && toString(item["id"]) != filterID {
+					continue
+				}
+				if filterName != "" && toString(item["name"]) != filterName {
+					continue
+				}
+				if cfg.filter != nil && !cfg.filter(item, d) {
+					continue
+				}
+				if cfg.transform != nil {
+					cfg.transform(item)
+				}
+				filtered = append(filtered, item)
+			}
+			coerced, err := coerceValue(filtered, itemSchema)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			if err := d.Set("items", coerced); err != nil {
+				return diag.FromErr(err)
+			}
+			d.SetId("latticeve")
+			return nil
+		},
+	}
+}
+
+func dataSourceAccounts() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE accounts.",
+		path:        pathTemplate("/api/v1/accounts"),
+		wrapper:     "accounts",
+		items:       []attrSpec{idAttr(), field(kindString, "name"), field(kindString, "state"), field(kindString, "created_at")},
+	})
+}
+
+func dataSourceProjects() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE projects.",
+		parents:     []attrSpec{field(kindString, "account_id").optional().desc("Filter by account UUID.")},
+		path:        pathTemplate("/api/v1/projects"),
+		wrapper:     "projects",
+		items:       []attrSpec{idAttr(), field(kindString, "account_id"), field(kindString, "name"), field(kindString, "state"), field(kindString, "created_at")},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			accountID := toString(d.Get("account_id"))
+			return accountID == "" || toString(item["account_id"]) == accountID
+		},
+	})
+}
+
+func dataSourceZones() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE zones.",
+		path:        pathTemplate("/api/v1/zones"),
+		wrapper:     "zones",
+		items:       []attrSpec{idAttr(), field(kindString, "name"), field(kindString, "description"), field(kindString, "state"), field(kindString, "created_at")},
+	})
+}
+
+func dataSourceHosts() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE hosts in a zone.",
+		parents:     []attrSpec{field(kindString, "zone_id").required().desc("Zone UUID.")},
+		path:        pathTemplate("/api/v1/zones/{zone_id}/hosts"),
+		wrapper:     "hosts",
+		items: []attrSpec{
+			idAttr(), field(kindString, "zone_id"), field(kindString, "name"), field(kindString, "management_address"),
+			field(kindString, "state"), field(kindInt, "cpus"), field(kindInt, "memory_bytes"), field(kindString, "architecture"),
+			field(kindBool, "kvm_available"), field(kindString, "libvirt_version"), field(kindString, "agent_version"),
+			field(kindString, "last_heartbeat_at"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceStoragePools() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE storage pools in a zone.",
+		parents:     []attrSpec{field(kindString, "zone_id").required().desc("Zone UUID.")},
+		path:        pathTemplate("/api/v1/zones/{zone_id}/storage-pools"),
+		wrapper:     "storage_pools",
+		items: []attrSpec{
+			idAttr(), field(kindString, "zone_id"), field(kindString, "name"), field(kindString, "backend"),
+			field(kindBool, "shared"), field(kindBool, "has_secret"),
+			field(kindListObject, "backend_config").elem(storagePoolBackendConfigReadFields()...),
+			field(kindInt, "capacity_bytes"), field(kindInt, "available_bytes"), field(kindInt, "reserved_bytes"),
+			field(kindString, "state"), field(kindString, "last_reported_at"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+		transform: func(item map[string]any) {
+			if cfg, ok := item["backend_config"].(map[string]any); ok && len(cfg) > 0 {
+				item["backend_config"] = []any{cfg}
+			} else {
+				delete(item, "backend_config")
+			}
+		},
+	})
+}
+
+func dataSourceProviderNetworks() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE provider networks in a zone.",
+		parents:     []attrSpec{field(kindString, "zone_id").required().desc("Zone UUID.")},
+		path:        pathTemplate("/api/v1/zones/{zone_id}/provider-networks"),
+		wrapper:     "provider_networks",
+		items: []attrSpec{
+			idAttr(), field(kindString, "zone_id"), field(kindString, "name"), field(kindString, "physical_network"),
+			field(kindInt, "vlan_id"), field(kindInt, "mtu"), field(kindString, "ipv4_cidr"), field(kindString, "ipv4_gateway"),
+			field(kindString, "ipv4_allocation_start"), field(kindString, "ipv4_allocation_end"),
+			field(kindString, "ipv6_prefix"), field(kindString, "ipv6_gateway"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceTemplates() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VM templates.",
+		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global templates.")},
+		path:        projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
+		wrapper:     "templates",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "image_ref"),
+			field(kindString, "os_type"), field(kindString, "format"), field(kindInt, "minimum_cpus"),
+			field(kindInt, "minimum_memory_bytes"), field(kindInt, "raw_size_bytes"), field(kindString, "raw_sha256"),
+			field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceVMOfferings() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VM offerings.",
+		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global offerings.")},
+		path:        projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
+		wrapper:     "offerings",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindInt, "cpus"),
+			field(kindInt, "memory_bytes"), field(kindInt, "root_disk_bytes"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceNetworkOfferings() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE network offerings.",
+		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global offerings.")},
+		path:        projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
+		wrapper:     "offerings",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "topology"),
+			field(kindBool, "ipv4_enabled"), field(kindBool, "ipv6_enabled"), field(kindBool, "dhcp4_enabled"),
+			field(kindBool, "dhcp6_enabled"), field(kindBool, "ra_enabled"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceVMs() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VMs in a project.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/vms"),
+		wrapper:     "vms",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "template_id"),
+			field(kindString, "offering_id"), field(kindString, "runtime"), field(kindString, "state"),
+			field(kindInt, "cpus"), field(kindInt, "memory_bytes"), field(kindInt, "root_disk_bytes"),
+			field(kindString, "host_id"), field(kindString, "storage_pool_id"), field(kindString, "preferred_storage_pool_id"),
+			field(kindString, "root_disk_id"), field(kindFloat, "cpu_percent"), field(kindInt, "memory_used_bytes"),
+			field(kindListString, "ip_addresses"), field(kindListString, "floating_ips"),
+			field(kindInt, "desired_generation"), field(kindInt, "observed_generation"), field(kindString, "created_at"),
+		},
+	})
+}
+
+func dataSourceNetworks() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE project networks.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/networks"),
+		wrapper:     "networks",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "offering_id"),
+			field(kindString, "vpc_id"), field(kindString, "name"), field(kindString, "ipv4_cidr"), field(kindString, "ipv4_gateway"),
+			field(kindString, "ipv6_prefix"), field(kindString, "ipv6_gateway"), field(kindString, "provider_network_id"),
+			field(kindString, "external_provider_network_id"), field(kindString, "snat_ip"), field(kindString, "state"),
+			field(kindInt, "desired_generation"), field(kindInt, "observed_generation"), field(kindString, "created_at"),
+		},
+	})
+}
+
+func dataSourceVPCs() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VPCs.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/vpcs"),
+		wrapper:     "vpcs",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "name"),
+			field(kindString, "cidr"), field(kindString, "external_provider_network_id"), field(kindString, "snat_ip"),
+			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceSecurityGroups() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE security groups.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/security-groups"),
+		wrapper:     "security_groups",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "description"),
+			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindListObject, "rules").elem(securityGroupRuleFields(true)...), field(kindListString, "port_ids"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceVolumes() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE volumes in a project.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/volumes"),
+		wrapper:     "volumes",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "storage_pool_id"),
+			field(kindString, "name"), field(kindInt, "size_bytes"), field(kindString, "format"), field(kindString, "state"),
+			field(kindString, "attached_vm_id"), field(kindString, "device_name"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceK3sClusters() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE managed k3s clusters.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/k3s-clusters"),
+		wrapper:     "clusters",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "network_id"), field(kindString, "storage_pool_id"),
+			field(kindString, "name"), field(kindString, "runtime"), field(kindString, "cni"), field(kindString, "k3s_version"),
+			field(kindString, "template_id"), field(kindString, "control_plane_offering_id"), field(kindString, "worker_offering_id"),
+			field(kindInt, "control_plane_count"), field(kindInt, "worker_count"), field(kindBool, "autoscale_enabled"),
+			field(kindInt, "min_workers"), field(kindInt, "max_workers"), field(kindInt, "scale_up_cpu_percent"),
+			field(kindInt, "scale_down_cpu_percent"), field(kindInt, "cooldown_seconds"),
+			field(kindBool, "auto_upgrade_enabled"), field(kindString, "upgrade_channel"), field(kindString, "last_upgraded_at"),
+			field(kindString, "api_endpoint"),
+			field(kindBool, "kubeconfig_ready"), field(kindString, "state"), field(kindInt, "desired_generation"),
+			field(kindInt, "observed_generation"), field(kindString, "last_error"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceSSHKeys() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE project SSH keys.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/ssh-keys"),
+		wrapper:     "ssh_keys",
+		items:       []attrSpec{idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "public_key"), field(kindString, "fingerprint"), field(kindString, "created_at")},
+	})
+}
+
+func dataSourceInstanceGroups() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE instance groups.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/instance-groups"),
+		wrapper:     "instance_groups",
+		items:       []attrSpec{idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "description"), field(kindSetString, "vm_ids"), field(kindString, "created_at"), field(kindString, "updated_at")},
+	})
+}
+
+func dataSourceAffinityGroups() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE affinity groups.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/affinity-groups"),
+		wrapper:     "affinity_groups",
+		items:       []attrSpec{idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "type"), field(kindString, "description"), field(kindSetString, "vm_ids"), field(kindString, "created_at"), field(kindString, "updated_at")},
+	})
+}
+
+func dataSourceAutoScaleGroups() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE autoscale groups.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/autoscale-groups"),
+		wrapper:     "autoscale_groups",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "template_id"),
+			field(kindString, "offering_id"), field(kindString, "network_id"), field(kindString, "storage_pool_id"),
+			field(kindInt, "min_members"), field(kindInt, "max_members"), field(kindInt, "desired_members"),
+			field(kindInt, "current_members"), field(kindSetString, "vm_ids"), field(kindInt, "cooldown_seconds"),
+			field(kindInt, "scale_up_cpu_percent"), field(kindInt, "scale_down_cpu_percent"),
+			field(kindFloat, "last_avg_cpu_percent"), field(kindString, "last_scaled_at"), field(kindString, "last_scale_action"),
+			field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceISOs() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE ISOs.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/isos"),
+		wrapper:     "isos",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "url"),
+			field(kindString, "os_type"), field(kindBool, "bootable"), field(kindInt, "size_bytes"), field(kindString, "state"),
+			field(kindString, "attached_vm_id"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceFloatingIPs() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE floating IPs.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/floating-ips"),
+		wrapper:     "floating_ips",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "provider_network_id"),
+			field(kindString, "network_id"), field(kindString, "address"), field(kindString, "port_id"), field(kindString, "fixed_ip"),
+			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceLoadBalancers() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE load balancers.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/load-balancers"),
+		wrapper:     "load_balancers",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "vpc_id"),
+			field(kindString, "name"), field(kindString, "vip"), field(kindString, "protocol"), field(kindInt, "vip_port"),
+			field(kindListObject, "backends").elem(field(kindString, "ip"), field(kindInt, "port")),
+			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourcePortForwarding() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE port forwarding rules.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/port-forwarding"),
+		wrapper:     "rules",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "floating_ip_id"), field(kindString, "name"),
+			field(kindString, "protocol"), field(kindInt, "public_port"), field(kindString, "target_ip"),
+			field(kindInt, "private_port"), field(kindString, "state"), field(kindString, "created_at"),
+		},
+	})
+}
+
+func dataSourceVPNTunnels() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VPN tunnels.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/vpn-tunnels"),
+		wrapper:     "tunnels",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "vpc_id"), field(kindString, "name"),
+			field(kindString, "protocol"), field(kindString, "peer_gateway_ip"), field(kindString, "peer_cidr"),
+			field(kindString, "ike_policy"), field(kindString, "esp_policy"), field(kindBool, "has_psk"),
+			field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceBGPPeers() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE BGP peers.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/bgp-peers"),
+		wrapper:     "peers",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "vpc_id"), field(kindString, "name"),
+			field(kindInt, "local_asn"), field(kindInt, "peer_asn"), field(kindString, "peer_ip"),
+			field(kindInt, "hold_time_seconds"), field(kindBool, "advertise_subnets"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceVPCPeerings() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE VPC peerings.",
+		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
+		path:        pathTemplate("/api/v1/projects/{project_id}/vpc-peerings"),
+		wrapper:     "vpc_peerings",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "name"),
+			field(kindString, "vpc_a_id"), field(kindString, "vpc_b_id"), field(kindString, "transit_cidr"),
+			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceAPIKeys() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE API keys owned by the authenticated principal.",
+		path:        pathTemplate("/api/v1/api-keys"),
+		wrapper:     "api_keys",
+		items: []attrSpec{
+			idAttr(), field(kindString, "name"), field(kindString, "key_prefix"), field(kindString, "issuer"),
+			field(kindString, "subject"), field(kindString, "principal_type"), field(kindString, "state"),
+			field(kindString, "expires_at"), field(kindString, "last_used_at"), field(kindString, "created_at"),
+		},
+	})
+}
+
+func dataSourceOIDCProviders() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE SSO/OIDC providers.",
+		path:        pathTemplate("/api/v1/cluster/oidc-providers"),
+		wrapper:     "oidc_providers",
+		items: []attrSpec{
+			idAttr(), field(kindString, "name"), field(kindString, "display_name"), field(kindString, "preset"),
+			field(kindString, "issuer"), field(kindString, "client_id"), field(kindBool, "has_client_secret"),
+			field(kindString, "redirect_url"), field(kindString, "auth_url"), field(kindString, "token_url"),
+			field(kindString, "jwks_url"), field(kindListString, "scopes"), field(kindBool, "enabled"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
