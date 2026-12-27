@@ -1,0 +1,420 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
+)
+
+func resourceAccount() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "name").required().forceNew().desc("Account name."),
+		field(kindString, "state").computed().desc("Account state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE account. Accounts are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/accounts"),
+		createWrapper: "account",
+		readPath:      pathTemplate("/api/v1/accounts"),
+		readWrapper:   "accounts",
+		deleteNoop:    true,
+	})
+}
+
+func resourceProject() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "account_id").required().forceNew().skipCreate().desc("Account that owns the project."),
+		field(kindString, "name").required().forceNew().desc("Project name."),
+		field(kindMapInt, "quotas").optional().forceNew().desc("Optional hard limits keyed by instances, vcpus, memory_bytes, storage_bytes, or public_ipv4."),
+		field(kindString, "state").computed().desc("Project state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE project. Projects are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/accounts/{account_id}/projects"),
+		createWrapper: "project",
+		readPath:      pathTemplate("/api/v1/projects"),
+		readWrapper:   "projects",
+		deleteNoop:    true,
+		importFields:  []string{"account_id"},
+	})
+}
+
+func resourceZone() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "name").required().forceNew().desc("Zone name."),
+		field(kindString, "description").optional().forceNew().desc("Zone description."),
+		field(kindString, "state").computed().desc("Zone state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE zone. Zones are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/zones"),
+		createWrapper: "zone",
+		readPath:      pathTemplate("/api/v1/zones"),
+		readWrapper:   "zones",
+		deleteNoop:    true,
+	})
+}
+
+func resourceHost() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "zone_id").required().forceNew().skipCreate().desc("Zone containing the host."),
+		field(kindString, "name").required().forceNew().desc("Host name."),
+		field(kindString, "management_address").required().forceNew().desc("Host management IP address."),
+		field(kindString, "enrollment_token").computed().sensitive().desc("One-time host-agent enrollment token returned at registration."),
+		field(kindInt, "expires_in_seconds").computed().desc("Enrollment token lifetime in seconds."),
+		field(kindString, "state").computed().desc("Host state."),
+		field(kindInt, "cpus").computed().desc("Reported CPU count."),
+		field(kindInt, "memory_bytes").computed().desc("Reported memory in bytes."),
+		field(kindString, "architecture").computed().desc("Reported host architecture."),
+		field(kindBool, "kvm_available").computed().desc("Whether KVM is available."),
+		field(kindString, "libvirt_version").computed().desc("Reported libvirt version."),
+		field(kindString, "agent_version").computed().desc("Reported agent version."),
+		field(kindString, "last_heartbeat_at").computed().desc("Last heartbeat timestamp."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Registers a LatticeVE compute host and issues a one-time enrollment token. Hosts are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/zones/{zone_id}/hosts/join"),
+		createWrapper: "host",
+		createExtras:  map[string]string{"enrollment_token": "enrollment_token", "expires_in_seconds": "expires_in_seconds"},
+		readPath:      pathTemplate("/api/v1/zones/{zone_id}/hosts"),
+		readWrapper:   "hosts",
+		deleteNoop:    true,
+		importFields:  []string{"zone_id"},
+	})
+}
+
+func storagePoolBackendConfigReadFields() []attrSpec {
+	return []attrSpec{
+		field(kindString, "path").optional().desc("Absolute host mount path (directory or NFS)."),
+		field(kindString, "server").optional().desc("NFS server hostname or address."),
+		field(kindString, "export_path").optional().desc("Absolute NFS export path."),
+		field(kindString, "mount_options").optional().desc("NFS mount options."),
+		field(kindString, "volume_group").optional().desc("LVM volume group."),
+		field(kindString, "thin_pool").optional().desc("LVM thin pool."),
+		field(kindString, "monitors").optional().desc("Comma-separated Ceph monitor addresses."),
+		field(kindString, "ceph_pool").optional().desc("Ceph RBD pool."),
+		field(kindString, "ceph_user").optional().desc("Ceph client user."),
+		field(kindString, "secret_uuid").optional().desc("Libvirt secret UUID."),
+	}
+}
+
+func storagePoolBackendConfigFields() []attrSpec {
+	fields := storagePoolBackendConfigReadFields()
+	return append(fields, field(kindString, "ceph_secret").optional().sensitive().writeOnly().desc("CephX secret encrypted by the controller. Write-only; not stored in Terraform state."))
+}
+
+func resourceStoragePool() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "zone_id").required().forceNew().skipCreate().desc("Zone containing the pool."),
+		field(kindString, "name").required().forceNew().desc("Storage pool name."),
+		field(kindString, "backend").required().forceNew().validateWith(validation.StringInSlice([]string{"directory", "nfs", "lvm", "ceph"}, false)).desc("Storage backend: directory, nfs, lvm, or ceph."),
+		field(kindBool, "shared").optional().computed().forceNew().desc("Whether the pool is shared across hosts in the zone. Defaults to true for nfs/ceph and false for directory/lvm."),
+		field(kindListObject, "backend_config").optional().max(1).forceNew().singleObject().elem(storagePoolBackendConfigFields()...).desc("Backend-specific storage pool configuration. The Ceph secret is write-only and is never read back from the API."),
+		field(kindBool, "has_secret").computed().desc("Whether a Ceph secret is stored."),
+		field(kindInt, "capacity_bytes").required().forceNew().desc("Declared capacity in bytes."),
+		field(kindInt, "available_bytes").computed().desc("Available capacity reported by the agent."),
+		field(kindInt, "reserved_bytes").computed().desc("Reserved capacity."),
+		field(kindString, "state").computed().desc("Pool state."),
+		field(kindString, "last_reported_at").computed().desc("Last capacity report timestamp."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Registers a LatticeVE storage pool with backend-specific configuration. Storage pools are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/zones/{zone_id}/storage-pools"),
+		createWrapper: "storage_pool",
+		readPath:      pathTemplate("/api/v1/zones/{zone_id}/storage-pools"),
+		readWrapper:   "storage_pools",
+		deleteNoop:    true,
+		importFields:  []string{"zone_id"},
+	})
+}
+
+func resourceProviderNetwork() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "zone_id").required().forceNew().skipCreate().desc("Zone containing the provider network."),
+		field(kindString, "name").required().forceNew().desc("Provider network name."),
+		field(kindString, "physical_network").required().forceNew().desc("Physical network label, such as physnet1."),
+		field(kindInt, "vlan_id").required().forceNew().desc("VLAN ID."),
+		field(kindInt, "mtu").required().forceNew().desc("MTU."),
+		field(kindString, "ipv4_cidr").optional().forceNew().desc("Optional IPv4 CIDR."),
+		field(kindString, "ipv4_gateway").optional().forceNew().desc("Optional IPv4 gateway."),
+		field(kindString, "ipv4_allocation_start").optional().forceNew().desc("Optional IPv4 allocation range start."),
+		field(kindString, "ipv4_allocation_end").optional().forceNew().desc("Optional IPv4 allocation range end."),
+		field(kindString, "ipv6_prefix").optional().forceNew().desc("Optional IPv6 /64 prefix."),
+		field(kindString, "ipv6_gateway").optional().forceNew().desc("Optional IPv6 gateway."),
+		field(kindString, "state").optional().computed().skipCreate().validateWith(validation.StringInSlice([]string{"enabled", "disabled"}, false)).desc("Mapping state. New mappings start disabled; set enabled to activate."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description: "Registers a LatticeVE provider network mapping. Provider networks are create-only; the state can be enabled or disabled.",
+		attrs:       attrs,
+		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			desired := toString(d.Get("state"))
+			payload, err := buildPayload(d, attrs)
+			if err != nil {
+				return err
+			}
+			data, err := client.Post(ctx, resolvePath("/api/v1/zones/{zone_id}/provider-networks", d), payload, nil)
+			if err != nil {
+				return err
+			}
+			network, err := unwrapObject(data, "provider_network")
+			if err != nil {
+				return err
+			}
+			d.SetId(toString(network["id"]))
+			if err := setAttrs(d, attrs, network); err != nil {
+				return err
+			}
+			if desired != "" && desired != toString(network["state"]) {
+				if _, err := client.Post(ctx, resolvePath("/api/v1/zones/{zone_id}/provider-networks/{id}/state", d), map[string]any{"state": desired}, nil); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		readPath:      pathTemplate("/api/v1/zones/{zone_id}/provider-networks"),
+		readWrapper:   "provider_networks",
+		updatePath:    pathTemplate("/api/v1/zones/{zone_id}/provider-networks/{id}/state"),
+		updateMethod:  "POST",
+		updateFields:  []string{"state"},
+		updateWrapper: "provider_network",
+		deleteNoop:    true,
+		importFields:  []string{"zone_id"},
+	})
+}
+
+const maxTemplateImageBytes int64 = 32 << 30
+
+func validateTemplateImageFileInDir(imageFile, root string, maxBytes int64) (string, os.FileInfo, error) {
+	if strings.TrimSpace(imageFile) == "" {
+		return "", nil, fmt.Errorf("image_file is empty")
+	}
+	absPath, err := filepath.Abs(imageFile)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve image_file path: %w", err)
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve provider working directory: %w", err)
+	}
+	resolvedPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve image_file path: %w", err)
+	}
+	rel, err := filepath.Rel(resolvedRoot, resolvedPath)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", nil, fmt.Errorf("image_file must be inside the provider working directory")
+	}
+	info, err := os.Stat(resolvedPath)
+	if err != nil {
+		return "", nil, fmt.Errorf("stat image_file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", nil, fmt.Errorf("image_file must be a regular file")
+	}
+	if info.Size() <= 0 {
+		return "", nil, fmt.Errorf("image_file must not be empty")
+	}
+	if maxBytes > 0 && info.Size() > maxBytes {
+		return "", nil, fmt.Errorf("image_file exceeds maximum upload size of %d bytes", maxBytes)
+	}
+	return resolvedPath, info, nil
+}
+
+func validateTemplateImageFile(imageFile string) (string, os.FileInfo, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", nil, fmt.Errorf("resolve provider working directory: %w", err)
+	}
+	return validateTemplateImageFileInDir(imageFile, cwd, maxTemplateImageBytes)
+}
+
+func resourceTemplate() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private template. Omit for a global template."),
+		field(kindString, "name").required().forceNew().desc("Template name."),
+		field(kindString, "image_ref").required().forceNew().desc("Image reference."),
+		field(kindString, "os_type").required().forceNew().desc("Operating system type."),
+		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4."),
+		field(kindInt, "minimum_cpus").required().forceNew().desc("Minimum vCPUs."),
+		field(kindInt, "minimum_memory_bytes").required().forceNew().desc("Minimum memory in bytes."),
+		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
+		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
+		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
+		field(kindString, "state").computed().desc("Template state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Registers a LatticeVE VM template and optionally uploads its raw image. Templates are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
+		createWrapper: "template",
+		preCreate: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			imageFile := toString(d.Get("image_file"))
+			if imageFile == "" {
+				return nil
+			}
+			_, _, err := validateTemplateImageFile(imageFile)
+			return err
+		},
+		postCreate: func(ctx context.Context, d *schema.ResourceData, client *Client, data, payload map[string]any) error {
+			imageFile := toString(d.Get("image_file"))
+			if imageFile == "" {
+				return nil
+			}
+			resolvedPath, info, err := validateTemplateImageFile(imageFile)
+			if err != nil {
+				return err
+			}
+			file, err := os.Open(resolvedPath)
+			if err != nil {
+				return fmt.Errorf("open template image_file: %w", err)
+			}
+			defer file.Close()
+			if !validUUID(d.Id()) {
+				return fmt.Errorf("template ID returned by controller is not a UUID")
+			}
+			importPath := resolvePath("/api/v1/templates/{id}/import", d)
+			if projectID := toString(d.Get("project_id")); projectID != "" {
+				if !validUUID(projectID) {
+					return fmt.Errorf("project_id must be a UUID")
+				}
+				importPath = resolvePath("/api/v1/projects/{project_id}/templates/{id}/import", d)
+			}
+			result, err := client.Upload(ctx, importPath, file, info.Size())
+			if err != nil {
+				return err
+			}
+			for _, name := range []string{"raw_size_bytes", "raw_sha256", "state"} {
+				if value, ok := result[name]; ok {
+					if err := setOneAttr(d, attrs, name, value); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		},
+		readPath:    projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
+		readWrapper: "templates",
+		deleteNoop:  true,
+		importCustom: func(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
+			parts := strings.Split(d.Id(), "/")
+			switch len(parts) {
+			case 1:
+				if !validUUID(parts[0]) {
+					return nil, fmt.Errorf("expected import ID <template-id> or <project-id>/<template-id>")
+				}
+				d.SetId(parts[0])
+			case 2:
+				if !validUUID(parts[0]) {
+					return nil, fmt.Errorf("expected import ID <template-id> or <project-id>/<template-id>")
+				}
+				if !validUUID(parts[1]) {
+					return nil, fmt.Errorf("expected import ID <template-id> or <project-id>/<template-id>")
+				}
+				if err := d.Set("project_id", parts[0]); err != nil {
+					return nil, err
+				}
+				d.SetId(parts[1])
+			default:
+				return nil, fmt.Errorf("expected import ID <template-id> or <project-id>/<template-id>")
+			}
+			return []*schema.ResourceData{d}, nil
+		},
+	})
+}
+
+func resourceVMOffering() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private offering. Omit for a global offering."),
+		field(kindString, "name").required().forceNew().desc("Offering name."),
+		field(kindInt, "cpus").required().forceNew().desc("vCPU count."),
+		field(kindInt, "memory_bytes").required().forceNew().desc("Memory in bytes."),
+		field(kindInt, "root_disk_bytes").required().forceNew().desc("Root disk size in bytes."),
+		field(kindString, "state").computed().desc("Offering state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Creates a LatticeVE VM offering. Offerings are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
+		createWrapper: "offering",
+		readPath:      projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
+		readWrapper:   "offerings",
+		deleteNoop:    true,
+		importCustom:  projectScopedImport("vm-offering"),
+	})
+}
+
+func resourceNetworkOffering() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private offering. Omit for a global offering."),
+		field(kindString, "name").required().forceNew().desc("Offering name."),
+		field(kindString, "topology").required().forceNew().validateWith(validation.StringInSlice([]string{"l2", "routed"}, false)).desc("Network topology: l2 or routed."),
+		field(kindBool, "ipv4_enabled").required().forceNew().desc("Enable IPv4."),
+		field(kindBool, "ipv6_enabled").required().forceNew().desc("Enable IPv6."),
+		field(kindBool, "dhcp4_enabled").required().forceNew().desc("Enable DHCPv4."),
+		field(kindBool, "dhcp6_enabled").required().forceNew().desc("Enable DHCPv6."),
+		field(kindBool, "ra_enabled").required().forceNew().desc("Enable router advertisements."),
+		field(kindString, "state").computed().desc("Offering state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Creates a LatticeVE network offering. Offerings are create-only through the current API.",
+		attrs:         attrs,
+		createPath:    projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
+		createWrapper: "offering",
+		readPath:      projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
+		readWrapper:   "offerings",
+		deleteNoop:    true,
+		importCustom:  projectScopedImport("network-offering"),
+	})
+}
+
+func projectScopedImport(kind string) schema.StateContextFunc {
+	return func(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
+		parts := strings.Split(d.Id(), "/")
+		switch len(parts) {
+		case 1:
+			d.SetId(parts[0])
+		case 2:
+			if err := d.Set("project_id", parts[0]); err != nil {
+				return nil, err
+			}
+			d.SetId(parts[1])
+		default:
+			return nil, fmt.Errorf("expected import ID <%s-id> or <project-id>/<%s-id>", kind, kind)
+		}
+		return []*schema.ResourceData{d}, nil
+	}
+}
