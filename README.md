@@ -123,6 +123,12 @@ The current LatticeVE API does not expose DELETE endpoints for these resources. 
 
 Volume and VM snapshot resources are not registered because the current LatticeVE controller returns `501 Not Implemented` for snapshot creation and volume seeding. `latticeve_volume` no longer exposes `source_snapshot_id`.
 
+### API reliability and validation
+
+- Transient failures (`408`, `429`, `500`, `502`, `503`, `504`, and transient network errors) are retried up to three times with bounded exponential backoff. Retries are limited to idempotent methods (`GET`, `HEAD`, `OPTIONS`, `PUT`, `DELETE`) and `POST`/`PATCH` requests carrying an `Idempotency-Key`; non-idempotent requests and non-seekable streaming uploads are not retried. `Retry-After` is honored up to 30 seconds.
+- API error bodies are capped at 64 KiB and parsed as Problem Details. Raw non-JSON error bodies are never echoed, and Problem Details fields are truncated and stripped of control characters before being returned in diagnostics.
+- Schemas validate URLs, CIDRs, IP addresses, ports, priorities, ASN/hold-time ranges, sizes, device names, and absolute storage paths at plan time. OIDC endpoints require HTTPS; URLs fetched by the controller reject metadata, link-local, and loopback targets. Plaintext HTTP ISO URLs are accepted with a warning.
+
 ### Import
 
 Resources with parent IDs support Terraform import. For project- or zone-scoped resources, use `<parent-id>/<resource-id>` (for example `terraform import latticeve_vm.web <project-id>/<vm-id>`). Templates and offerings accept `<resource-id>` for global resources or `<project-id>/<resource-id>` for project-private resources.
@@ -176,9 +182,9 @@ The CLI tests cover apply, clean re-plan, destroy, create-only warnings, data so
 
 ## Releases
 
-GitHub Actions runs `ci.yml` on pushes to `main` and pull requests: Go formatting, vet, OpenTofu example formatting, tests, and a GoReleaser configuration check. Actions are pinned to immutable commit SHAs and GoReleaser is pinned to an exact version.
+GitHub Actions runs `ci.yml` on pushes to `main` and pull requests: Go formatting, vet, module verification, OpenTofu example formatting, tests, `govulncheck`, and a GoReleaser configuration check. Actions are pinned to immutable commit SHAs and GoReleaser is pinned to an exact version. Dependabot checks Go modules and GitHub Actions weekly.
 
-Pushing a tag matching `v*` (for example `v0.1.0`) runs `release.yml`. A `verify` job runs formatting, vet, module verification, and race tests before GoReleaser is allowed to publish. GoReleaser builds signed 64-bit release assets for Linux, macOS, Windows, and FreeBSD, including:
+Pushing a tag matching `v*` (for example `v0.1.0`) runs `release.yml`. A `verify` job runs formatting, vet, module verification, race tests, and `govulncheck` before GoReleaser is allowed to publish. GoReleaser builds signed 64-bit release assets for Linux, macOS, Windows, and FreeBSD, including:
 
 - `terraform-provider-latticeve_<version>_<os>_<arch>.zip` provider packages
 - `terraform-provider-latticeve_<version>_SHA256SUMS` and its `.sig` GPG signature

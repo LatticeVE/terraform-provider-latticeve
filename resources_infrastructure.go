@@ -34,7 +34,7 @@ func resourceProject() *schema.Resource {
 		idAttr(),
 		field(kindString, "account_id").required().forceNew().skipCreate().desc("Account that owns the project."),
 		field(kindString, "name").required().forceNew().desc("Project name."),
-		field(kindMapInt, "quotas").optional().forceNew().desc("Optional hard limits keyed by instances, vcpus, memory_bytes, storage_bytes, or public_ipv4."),
+		field(kindMapInt, "quotas").optional().forceNew().validateWith(validateQuotaMap).desc("Optional hard limits keyed by instances, vcpus, memory_bytes, storage_bytes, or public_ipv4."),
 		field(kindString, "state").computed().desc("Project state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
@@ -74,7 +74,7 @@ func resourceHost() *schema.Resource {
 		idAttr(),
 		field(kindString, "zone_id").required().forceNew().skipCreate().desc("Zone containing the host."),
 		field(kindString, "name").required().forceNew().desc("Host name."),
-		field(kindString, "management_address").required().forceNew().desc("Host management IP address."),
+		field(kindString, "management_address").required().forceNew().validateWith(validateHostAddress).desc("Host management IP address."),
 		field(kindString, "enrollment_token").computed().sensitive().desc("One-time host-agent enrollment token returned at registration."),
 		field(kindInt, "expires_in_seconds").computed().desc("Enrollment token lifetime in seconds."),
 		field(kindString, "state").computed().desc("Host state."),
@@ -101,24 +101,50 @@ func resourceHost() *schema.Resource {
 	})
 }
 
-func storagePoolBackendConfigReadFields() []attrSpec {
+func storagePoolBackendConfigFieldsFor(validate bool) []attrSpec {
+	path := field(kindString, "path").optional()
+	server := field(kindString, "server").optional()
+	exportPath := field(kindString, "export_path").optional()
+	mountOptions := field(kindString, "mount_options").optional()
+	volumeGroup := field(kindString, "volume_group").optional()
+	thinPool := field(kindString, "thin_pool").optional()
+	monitors := field(kindString, "monitors").optional()
+	cephPool := field(kindString, "ceph_pool").optional()
+	cephUser := field(kindString, "ceph_user").optional()
+	secretUUID := field(kindString, "secret_uuid").optional()
+	if validate {
+		path = path.validateWith(validateAbsolutePath(512))
+		server = server.validateWith(validateText(255, false))
+		exportPath = exportPath.validateWith(validateAbsolutePath(512))
+		mountOptions = mountOptions.validateWith(validateText(512, false))
+		volumeGroup = volumeGroup.validateWith(validateText(128, false))
+		thinPool = thinPool.validateWith(validateText(128, false))
+		monitors = monitors.validateWith(validateText(512, false))
+		cephPool = cephPool.validateWith(validateText(128, false))
+		cephUser = cephUser.validateWith(validateText(128, false))
+		secretUUID = secretUUID.validateWith(validateUUIDString)
+	}
 	return []attrSpec{
-		field(kindString, "path").optional().desc("Absolute host mount path (directory or NFS)."),
-		field(kindString, "server").optional().desc("NFS server hostname or address."),
-		field(kindString, "export_path").optional().desc("Absolute NFS export path."),
-		field(kindString, "mount_options").optional().desc("NFS mount options."),
-		field(kindString, "volume_group").optional().desc("LVM volume group."),
-		field(kindString, "thin_pool").optional().desc("LVM thin pool."),
-		field(kindString, "monitors").optional().desc("Comma-separated Ceph monitor addresses."),
-		field(kindString, "ceph_pool").optional().desc("Ceph RBD pool."),
-		field(kindString, "ceph_user").optional().desc("Ceph client user."),
-		field(kindString, "secret_uuid").optional().desc("Libvirt secret UUID."),
+		path.desc("Absolute host mount path (directory or NFS)."),
+		server.desc("NFS server hostname or address."),
+		exportPath.desc("Absolute NFS export path."),
+		mountOptions.desc("NFS mount options."),
+		volumeGroup.desc("LVM volume group."),
+		thinPool.desc("LVM thin pool."),
+		monitors.desc("Comma-separated Ceph monitor addresses."),
+		cephPool.desc("Ceph RBD pool."),
+		cephUser.desc("Ceph client user."),
+		secretUUID.desc("Libvirt secret UUID."),
 	}
 }
 
+func storagePoolBackendConfigReadFields() []attrSpec {
+	return storagePoolBackendConfigFieldsFor(false)
+}
+
 func storagePoolBackendConfigFields() []attrSpec {
-	fields := storagePoolBackendConfigReadFields()
-	return append(fields, field(kindString, "ceph_secret").optional().sensitive().writeOnly().desc("CephX secret encrypted by the controller. Write-only; not stored in Terraform state."))
+	fields := storagePoolBackendConfigFieldsFor(true)
+	return append(fields, field(kindString, "ceph_secret").optional().sensitive().writeOnly().validateWith(validateText(512, false)).desc("CephX secret encrypted by the controller. Write-only; not stored in Terraform state."))
 }
 
 func resourceStoragePool() *schema.Resource {
@@ -130,7 +156,7 @@ func resourceStoragePool() *schema.Resource {
 		field(kindBool, "shared").optional().computed().forceNew().desc("Whether the pool is shared across hosts in the zone. Defaults to true for nfs/ceph and false for directory/lvm."),
 		field(kindListObject, "backend_config").optional().max(1).forceNew().singleObject().elem(storagePoolBackendConfigFields()...).desc("Backend-specific storage pool configuration. The Ceph secret is write-only and is never read back from the API."),
 		field(kindBool, "has_secret").computed().desc("Whether a Ceph secret is stored."),
-		field(kindInt, "capacity_bytes").required().forceNew().desc("Declared capacity in bytes."),
+		field(kindInt, "capacity_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Declared capacity in bytes."),
 		field(kindInt, "available_bytes").computed().desc("Available capacity reported by the agent."),
 		field(kindInt, "reserved_bytes").computed().desc("Reserved capacity."),
 		field(kindString, "state").computed().desc("Pool state."),
@@ -155,15 +181,15 @@ func resourceProviderNetwork() *schema.Resource {
 		idAttr(),
 		field(kindString, "zone_id").required().forceNew().skipCreate().desc("Zone containing the provider network."),
 		field(kindString, "name").required().forceNew().desc("Provider network name."),
-		field(kindString, "physical_network").required().forceNew().desc("Physical network label, such as physnet1."),
-		field(kindInt, "vlan_id").required().forceNew().desc("VLAN ID."),
-		field(kindInt, "mtu").required().forceNew().desc("MTU."),
-		field(kindString, "ipv4_cidr").optional().forceNew().desc("Optional IPv4 CIDR."),
-		field(kindString, "ipv4_gateway").optional().forceNew().desc("Optional IPv4 gateway."),
-		field(kindString, "ipv4_allocation_start").optional().forceNew().desc("Optional IPv4 allocation range start."),
-		field(kindString, "ipv4_allocation_end").optional().forceNew().desc("Optional IPv4 allocation range end."),
-		field(kindString, "ipv6_prefix").optional().forceNew().desc("Optional IPv6 /64 prefix."),
-		field(kindString, "ipv6_gateway").optional().forceNew().desc("Optional IPv6 gateway."),
+		field(kindString, "physical_network").required().forceNew().validateWith(validateText(128, true)).desc("Physical network label, such as physnet1."),
+		field(kindInt, "vlan_id").required().forceNew().validateWith(validation.IntBetween(0, 4094)).desc("VLAN ID."),
+		field(kindInt, "mtu").required().forceNew().validateWith(validation.IntBetween(576, 9216)).desc("MTU."),
+		field(kindString, "ipv4_cidr").optional().forceNew().validateWith(validateIPv4CIDR).desc("Optional IPv4 CIDR."),
+		field(kindString, "ipv4_gateway").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 gateway."),
+		field(kindString, "ipv4_allocation_start").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range start."),
+		field(kindString, "ipv4_allocation_end").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range end."),
+		field(kindString, "ipv6_prefix").optional().forceNew().validateWith(validateIPv6Prefix64).desc("Optional IPv6 /64 prefix."),
+		field(kindString, "ipv6_gateway").optional().forceNew().validateWith(validateIPv6Address).desc("Optional IPv6 gateway."),
 		field(kindString, "state").optional().computed().skipCreate().validateWith(validation.StringInSlice([]string{"enabled", "disabled"}, false)).desc("Mapping state. New mappings start disabled; set enabled to activate."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
@@ -258,11 +284,11 @@ func resourceTemplate() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private template. Omit for a global template."),
 		field(kindString, "name").required().forceNew().desc("Template name."),
-		field(kindString, "image_ref").required().forceNew().desc("Image reference."),
-		field(kindString, "os_type").required().forceNew().desc("Operating system type."),
+		field(kindString, "image_ref").required().forceNew().validateWith(validateText(2048, true)).desc("Image reference."),
+		field(kindString, "os_type").required().forceNew().validateWith(validateText(128, true)).desc("Operating system type."),
 		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4."),
-		field(kindInt, "minimum_cpus").required().forceNew().desc("Minimum vCPUs."),
-		field(kindInt, "minimum_memory_bytes").required().forceNew().desc("Minimum memory in bytes."),
+		field(kindInt, "minimum_cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs."),
+		field(kindInt, "minimum_memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
 		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
 		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
@@ -355,9 +381,9 @@ func resourceVMOffering() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private offering. Omit for a global offering."),
 		field(kindString, "name").required().forceNew().desc("Offering name."),
-		field(kindInt, "cpus").required().forceNew().desc("vCPU count."),
-		field(kindInt, "memory_bytes").required().forceNew().desc("Memory in bytes."),
-		field(kindInt, "root_disk_bytes").required().forceNew().desc("Root disk size in bytes."),
+		field(kindInt, "cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("vCPU count."),
+		field(kindInt, "memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Memory in bytes."),
+		field(kindInt, "root_disk_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Root disk size in bytes."),
 		field(kindString, "state").computed().desc("Offering state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
