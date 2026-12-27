@@ -30,11 +30,17 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Verify modules
+        run: go mod verify
+
       - name: Check Terraform examples
         run: tofu fmt -check examples/basic examples/k3s
 
       - name: Test
         run: go test -v ./...
+
+      - name: Vulnerability scan
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   release-config:
     runs-on: ubuntu-latest
