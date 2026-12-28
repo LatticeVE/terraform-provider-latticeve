@@ -1,0 +1,258 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+func testProviderClient(t *testing.T, handler http.Handler) *Client {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client, err := NewClient(ClientConfig{Endpoint: server.URL, APIKey: "lve_ak_test"})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	return client
+}
+
+func TestTemplateResourceWaitsForURLImport(t *testing.T) {
+	templateID := "00000000-0000-4000-8000-000000000801"
+	var mu sync.Mutex
+	polls := 0
+	var createPayload map[string]any
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer lve_ak_test" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"status": 401})
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/templates":
+			mu.Lock()
+			_ = json.NewDecoder(r.Body).Decode(&createPayload)
+			mu.Unlock()
+			writeJSON(w, http.StatusCreated, map[string]any{"template": map[string]any{"id": templateID, "name": "img", "image_ref": "local://img", "os_type": "linux", "format": "raw", "minimum_cpus": 1, "minimum_memory_bytes": 1073741824, "state": "preparing"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/templates":
+			mu.Lock()
+			polls++
+			state := "preparing"
+			if polls >= 2 {
+				state = "ready"
+			}
+			mu.Unlock()
+			writeJSON(w, http.StatusOK, map[string]any{"templates": []any{map[string]any{"id": templateID, "name": "img", "image_ref": "local://img", "os_type": "linux", "format": "raw", "minimum_cpus": 1, "minimum_memory_bytes": 1073741824, "state": state, "raw_size_bytes": 4096, "raw_sha256": strings.Repeat("ab", 32)}}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	resource := resourceTemplate()
+	d := schema.TestResourceDataRaw(t, resource.Schema, map[string]any{
+		"name":                 "img",
+		"image_ref":            "local://img",
+		"os_type":              "linux",
+		"minimum_cpus":         1,
+		"minimum_memory_bytes": 1073741824,
+		"source_url":           "https://objects.example.com/image.raw?sig=secret",
+		"source_sha256":        strings.Repeat("ab", 32),
+	})
+	diags := resource.CreateContext(context.Background(), d, client)
+	if diags.HasError() {
+		t.Fatalf("template create diagnostics: %v", diags)
+	}
+	if got := d.Get("state"); got != "ready" {
+		t.Fatalf("template state=%v, want ready", got)
+	}
+	if got := d.Get("source_url"); got != "https://objects.example.com/image.raw?sig=secret" {
+		t.Fatalf("source_url state=%v", got)
+	}
+	if createPayload["source_url"] != "https://objects.example.com/image.raw?sig=secret" || createPayload["source_sha256"] != strings.Repeat("ab", 32) {
+		t.Fatalf("create payload=%v", createPayload)
+	}
+	if polls < 2 {
+		t.Fatalf("provider did not poll preparing state: polls=%d", polls)
+	}
+
+	failingClient := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			writeJSON(w, http.StatusCreated, map[string]any{"template": map[string]any{"id": templateID, "name": "img", "image_ref": "local://img", "os_type": "linux", "format": "raw", "minimum_cpus": 1, "minimum_memory_bytes": 1073741824, "state": "preparing"}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"templates": []any{map[string]any{"id": templateID, "name": "img", "image_ref": "local://img", "os_type": "linux", "format": "raw", "minimum_cpus": 1, "minimum_memory_bytes": 1073741824, "state": "error", "import_error": "template image SHA-256 checksum does not match"}}})
+	}))
+	failing := schema.TestResourceDataRaw(t, resource.Schema, map[string]any{
+		"name":                 "img",
+		"image_ref":            "local://img",
+		"os_type":              "linux",
+		"minimum_cpus":         1,
+		"minimum_memory_bytes": 1073741824,
+		"source_url":           "https://objects.example.com/image.raw",
+	})
+	diags = resource.CreateContext(context.Background(), failing, failingClient)
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "checksum") {
+		t.Fatalf("template import error diagnostics=%v, want checksum detail", diags)
+	}
+}
+
+func TestVolumeResourceCloneAndAsyncAttachWait(t *testing.T) {
+	projectID := "00000000-0000-4000-8000-000000000810"
+	zoneID := "00000000-0000-4000-8000-000000000811"
+	poolID := "00000000-0000-4000-8000-000000000812"
+	snapshotID := "00000000-0000-4000-8000-000000000813"
+	volumeID := "00000000-0000-4000-8000-000000000814"
+	vmID := "00000000-0000-4000-8000-000000000815"
+	var mu sync.Mutex
+	var createPayload map[string]any
+	volumeState := "creating"
+	volumeAttached := false
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		basePath := "/api/v1/projects/" + projectID + "/volumes"
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath:
+			_ = json.NewDecoder(r.Body).Decode(&createPayload)
+			writeJSON(w, http.StatusCreated, map[string]any{"volume": map[string]any{"id": volumeID, "project_id": projectID, "zone_id": zoneID, "storage_pool_id": poolID, "name": "clone", "size_bytes": 2147483648, "format": "raw", "state": "creating"}})
+		case r.Method == http.MethodPost && r.URL.Path == basePath+"/"+volumeID+"/attach":
+			volumeState = "attaching"
+			volumeAttached = true
+			writeJSON(w, http.StatusOK, map[string]any{"volume": map[string]any{"id": volumeID, "project_id": projectID, "zone_id": zoneID, "storage_pool_id": poolID, "name": "clone", "size_bytes": 2147483648, "format": "raw", "state": "attaching", "attached_vm_id": vmID, "device_name": "vdb"}})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			state := volumeState
+			if state == "creating" {
+				volumeState = "available"
+			}
+			obj := map[string]any{"id": volumeID, "project_id": projectID, "zone_id": zoneID, "storage_pool_id": poolID, "name": "clone", "size_bytes": 2147483648, "format": "raw", "state": state}
+			if volumeAttached && state == "attaching" {
+				volumeState = "attached"
+			} else if volumeAttached {
+				obj["state"] = "attached"
+				obj["attached_vm_id"] = vmID
+				obj["device_name"] = "vdb"
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"volumes": []any{obj}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	resource := resourceVolume()
+	d := schema.TestResourceDataRaw(t, resource.Schema, map[string]any{
+		"project_id":         projectID,
+		"name":               "clone",
+		"source_snapshot_id": snapshotID,
+		"size_bytes":         2147483648,
+		"format":             "raw",
+		"vm_id":              vmID,
+		"device_name":        "vdb",
+	})
+	diags := resource.CreateContext(context.Background(), d, client)
+	if diags.HasError() {
+		t.Fatalf("volume clone create diagnostics: %v", diags)
+	}
+	if createPayload["source_snapshot_id"] != snapshotID {
+		t.Fatalf("create payload missing source_snapshot_id: %v", createPayload)
+	}
+	if _, ok := createPayload["zone_id"]; ok {
+		t.Fatalf("create payload unexpectedly sent zone_id: %v", createPayload)
+	}
+	if got := d.Get("state"); got != "attached" {
+		t.Fatalf("volume state=%v, want attached", got)
+	}
+	if got := d.Get("attached_vm_id"); got != vmID || d.Get("vm_id") != vmID {
+		t.Fatalf("attached vm=%v/%v, want %s", d.Get("attached_vm_id"), d.Get("vm_id"), vmID)
+	}
+}
+
+func TestVolumeAndVMSnapshotResourcesWaitAndDelete(t *testing.T) {
+	projectID := "00000000-0000-4000-8000-000000000820"
+	volumeID := "00000000-0000-4000-8000-000000000821"
+	volSnapshotID := "00000000-0000-4000-8000-000000000822"
+	vmID := "00000000-0000-4000-8000-000000000823"
+	vmSnapshotID := "00000000-0000-4000-8000-000000000824"
+	var mu sync.Mutex
+	deleted := map[string]bool{}
+	readyPolls := map[string]int{}
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/"+projectID+"/volume-snapshots":
+			writeJSON(w, http.StatusCreated, map[string]any{"snapshot": map[string]any{"id": volSnapshotID, "project_id": projectID, "volume_id": volumeID, "name": "snap", "size_bytes": 1073741824, "format": "raw", "host_id": "00000000-0000-4000-8000-000000000825", "storage_pool_id": "00000000-0000-4000-8000-000000000826", "state": "creating"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/projects/"+projectID+"/volume-snapshots":
+			items := []any{}
+			if !deleted["vol"] {
+				readyPolls["vol"]++
+				state := "creating"
+				if readyPolls["vol"] >= 2 {
+					state = "ready"
+				}
+				items = append(items, map[string]any{"id": volSnapshotID, "project_id": projectID, "volume_id": volumeID, "name": "snap", "size_bytes": 1073741824, "format": "raw", "state": state})
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/projects/"+projectID+"/volume-snapshots/"+volSnapshotID:
+			deleted["vol"] = true
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/projects/"+projectID+"/vm-snapshots":
+			writeJSON(w, http.StatusCreated, map[string]any{"snapshot": map[string]any{"id": vmSnapshotID, "project_id": projectID, "vm_id": vmID, "name": "vmsnap", "include_memory": false, "quiesce": true, "size_bytes": 2147483648, "state": "creating"}})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/projects/"+projectID+"/vm-snapshots":
+			items := []any{}
+			if !deleted["vm"] {
+				readyPolls["vm"]++
+				state := "creating"
+				if readyPolls["vm"] >= 2 {
+					state = "ready"
+				}
+				items = append(items, map[string]any{"id": vmSnapshotID, "project_id": projectID, "vm_id": vmID, "name": "vmsnap", "include_memory": false, "quiesce": true, "size_bytes": 2147483648, "state": state, "disks": []any{map[string]any{"kind": "root", "disk_id": "00000000-0000-4000-8000-000000000827", "format": "qcow2", "size_bytes": 2147483648, "storage_pool_id": "00000000-0000-4000-8000-000000000826"}}})
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/projects/"+projectID+"/vm-snapshots/"+vmSnapshotID:
+			deleted["vm"] = true
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+
+	volResource := resourceVolumeSnapshot()
+	volData := schema.TestResourceDataRaw(t, volResource.Schema, map[string]any{
+		"project_id": projectID,
+		"volume_id":  volumeID,
+		"name":       "snap",
+	})
+	if diags := volResource.CreateContext(context.Background(), volData, client); diags.HasError() {
+		t.Fatalf("volume snapshot create diagnostics: %v", diags)
+	}
+	if volData.Get("state") != "ready" || volData.Id() != volSnapshotID || volData.Get("format") != "raw" {
+		t.Fatalf("volume snapshot state=%v id=%s format=%v", volData.Get("state"), volData.Id(), volData.Get("format"))
+	}
+	if diags := volResource.DeleteContext(context.Background(), volData, client); diags.HasError() {
+		t.Fatalf("volume snapshot delete diagnostics: %v", diags)
+	}
+
+	vmResource := resourceVMSnapshot()
+	vmData := schema.TestResourceDataRaw(t, vmResource.Schema, map[string]any{
+		"project_id": projectID,
+		"vm_id":      vmID,
+		"name":       "vmsnap",
+		"quiesce":    true,
+	})
+	if diags := vmResource.CreateContext(context.Background(), vmData, client); diags.HasError() {
+		t.Fatalf("VM snapshot create diagnostics: %v", diags)
+	}
+	if vmData.Get("state") != "ready" || vmData.Id() != vmSnapshotID {
+		t.Fatalf("VM snapshot state=%v id=%s", vmData.Get("state"), vmData.Id())
+	}
+	disks, ok := vmData.Get("disks").([]any)
+	if !ok || len(disks) != 1 {
+		t.Fatalf("VM snapshot disks=%v", vmData.Get("disks"))
+	}
+	if diags := vmResource.DeleteContext(context.Background(), vmData, client); diags.HasError() {
+		t.Fatalf("VM snapshot delete diagnostics: %v", diags)
+	}
+}

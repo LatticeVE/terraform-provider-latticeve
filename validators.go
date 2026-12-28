@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -239,6 +240,47 @@ func rejectSensitiveURLHost(host string) error {
 		return fmt.Errorf("host %q is not allowed", host)
 	}
 	return nil
+}
+
+func validateTemplateSourceURL(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected a string", k)}
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	if len(value) > 2048 || strings.ContainsAny(value, "\x00\r\n\t ") {
+		return nil, []error{fmt.Errorf("%s must be at most 2048 characters without whitespace", k)}
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawFragment != "" {
+		return nil, []error{fmt.Errorf("%s must be a public HTTPS URL without userinfo or fragment", k)}
+	}
+	if strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".") == "localhost" {
+		return nil, []error{fmt.Errorf("%s must not target localhost", k)}
+	}
+	return nil, nil
+}
+
+func validateSHA256Hex(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected a string", k)}
+	}
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil, nil
+	}
+	if len(value) != 64 {
+		return nil, []error{fmt.Errorf("%s must be a 64-character SHA-256 hex digest", k)}
+	}
+	decoded, err := hex.DecodeString(value)
+	if err != nil || len(decoded) != 32 {
+		return nil, []error{fmt.Errorf("%s must be a 64-character SHA-256 hex digest", k)}
+	}
+	return nil, nil
 }
 
 func validateHTTPSURL(i interface{}, k string) ([]string, []error) {

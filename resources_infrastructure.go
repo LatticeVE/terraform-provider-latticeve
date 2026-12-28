@@ -290,8 +290,11 @@ func resourceTemplate() *schema.Resource {
 		field(kindInt, "minimum_cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs."),
 		field(kindInt, "minimum_memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
+		field(kindString, "source_url").optional().forceNew().validateWith(validateTemplateSourceURL).desc("Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file."),
+		field(kindString, "source_sha256").optional().forceNew().validateWith(validateSHA256Hex).desc("Optional SHA-256 checksum verified by the controller before a URL import becomes ready."),
 		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
 		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
+		field(kindString, "import_error").computed().desc("Bounded safe error for a failed URL import."),
 		field(kindString, "state").computed().desc("Template state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
@@ -303,6 +306,10 @@ func resourceTemplate() *schema.Resource {
 		createWrapper: "template",
 		preCreate: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			imageFile := toString(d.Get("image_file"))
+			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))
+			if imageFile != "" && sourceURL != "" {
+				return fmt.Errorf("image_file and source_url are mutually exclusive")
+			}
 			if imageFile == "" {
 				return nil
 			}
@@ -312,6 +319,10 @@ func resourceTemplate() *schema.Resource {
 		postCreate: func(ctx context.Context, d *schema.ResourceData, client *Client, data, payload map[string]any) error {
 			imageFile := toString(d.Get("image_file"))
 			if imageFile == "" {
+				if strings.TrimSpace(toString(d.Get("source_url"))) != "" {
+					_, err := waitForTemplateReady(ctx, client, d)
+					return err
+				}
 				return nil
 			}
 			resolvedPath, info, err := validateTemplateImageFile(imageFile)

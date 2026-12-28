@@ -66,6 +66,8 @@ func Provider() *schema.Provider {
 			"latticeve_floating_ip":         resourceFloatingIP(),
 			"latticeve_load_balancer":       resourceLoadBalancer(),
 			"latticeve_volume":              resourceVolume(),
+			"latticeve_volume_snapshot":     resourceVolumeSnapshot(),
+			"latticeve_vm_snapshot":         resourceVMSnapshot(),
 			"latticeve_k3s_cluster":         resourceK3sCluster(),
 			"latticeve_ssh_key":             resourceSSHKey(),
 			"latticeve_api_key":             resourceAPIKey(),
