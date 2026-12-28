@@ -228,9 +228,12 @@ func dataSourceNetworkOfferings() *schema.Resource {
 func dataSourceVMs() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
 		description: "Lists LatticeVE VMs in a project.",
-		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
-		path:        pathTemplate("/api/v1/projects/{project_id}/vms"),
-		wrapper:     "vms",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "k3s_cluster_id").optional().desc("Filter by owning K3s cluster UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/vms"),
+		wrapper: "vms",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "template_id"),
 			field(kindString, "offering_id"), field(kindString, "runtime"), field(kindString, "state"),
@@ -238,7 +241,12 @@ func dataSourceVMs() *schema.Resource {
 			field(kindString, "host_id"), field(kindString, "storage_pool_id"), field(kindString, "preferred_storage_pool_id"),
 			field(kindString, "root_disk_id"), field(kindFloat, "cpu_percent"), field(kindInt, "memory_used_bytes"),
 			field(kindListString, "ip_addresses"), field(kindListString, "floating_ips"),
+			field(kindString, "k3s_cluster_id"), field(kindString, "k3s_cluster_name"),
 			field(kindInt, "desired_generation"), field(kindInt, "observed_generation"), field(kindString, "created_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			clusterID := toString(d.Get("k3s_cluster_id"))
+			return clusterID == "" || toString(item["k3s_cluster_id"]) == clusterID
 		},
 	})
 }
