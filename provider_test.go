@@ -404,3 +404,79 @@ func TestBuildPayloadSkipsParentAndComputedFields(t *testing.T) {
 		t.Errorf("unexpected payload: %#v", payload)
 	}
 }
+
+func TestDataSourceVMsK3sClusterOwnership(t *testing.T) {
+	const projectID = "11111111-1111-4111-8111-111111111111"
+	const clusterID = "22222222-2222-4222-8222-222222222222"
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/projects/"+projectID+"/vms" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"vms": []map[string]any{
+				{
+					"id":               "33333333-3333-4333-8333-333333333331",
+					"project_id":       projectID,
+					"name":             "k3s-fc-k3s-server-0",
+					"runtime":          "firecracker",
+					"state":            "running",
+					"cpus":             2,
+					"memory_bytes":     2147483648,
+					"root_disk_bytes":  12884901888,
+					"k3s_cluster_id":   clusterID,
+					"k3s_cluster_name": "fc-k3s",
+				},
+				{
+					"id":              "33333333-3333-4333-8333-333333333332",
+					"project_id":      projectID,
+					"name":            "standalone-vm",
+					"runtime":         "libvirt",
+					"state":           "running",
+					"cpus":            2,
+					"memory_bytes":    2147483648,
+					"root_disk_bytes": 12884901888,
+				},
+			},
+		})
+	}))
+	defer server.Close()
+
+	client, err := NewClient(ClientConfig{Endpoint: server.URL, APIKey: "lve_ak_test", ProviderVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := dataSourceVMs()
+
+	// Unfiltered read exposes k3s_cluster_id / k3s_cluster_name on K3s VM and empty on standalone VM.
+	d := schema.TestResourceDataRaw(t, ds.Schema, map[string]any{"project_id": projectID})
+	if diags := ds.ReadContext(context.Background(), d, client); diags.HasError() {
+		t.Fatalf("unfiltered ReadContext failed: %v", diags)
+	}
+	items := d.Get("items").([]any)
+	if len(items) != 2 {
+		t.Fatalf("expected 2 VMs, got %d", len(items))
+	}
+	first := items[0].(map[string]any)
+	second := items[1].(map[string]any)
+	if first["k3s_cluster_id"] != clusterID || first["k3s_cluster_name"] != "fc-k3s" {
+		t.Fatalf("unexpected k3s VM fields: %#v", first)
+	}
+	if second["k3s_cluster_id"] != "" || second["k3s_cluster_name"] != "" {
+		t.Fatalf("expected empty k3s fields on standalone VM: %#v", second)
+	}
+
+	// Filtered by k3s_cluster_id returns only the K3s-owned VM.
+	df := schema.TestResourceDataRaw(t, ds.Schema, map[string]any{
+		"project_id":     projectID,
+		"k3s_cluster_id": clusterID,
+	})
+	if diags := ds.ReadContext(context.Background(), df, client); diags.HasError() {
+		t.Fatalf("filtered ReadContext failed: %v", diags)
+	}
+	filteredItems := df.Get("items").([]any)
+	if len(filteredItems) != 1 || filteredItems[0].(map[string]any)["name"] != "k3s-fc-k3s-server-0" {
+		t.Fatalf("unexpected filtered items: %#v", filteredItems)
+	}
+}
