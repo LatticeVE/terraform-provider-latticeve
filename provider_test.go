@@ -36,19 +36,15 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 		"latticeve_autoscale_group", "latticeve_iso", "latticeve_port_forwarding",
 		"latticeve_vpn_tunnel", "latticeve_bgp_peer", "latticeve_oidc_provider",
 		"latticeve_smtp_settings", "latticeve_project_member", "latticeve_account_member",
+		"latticeve_volume_snapshot", "latticeve_vm_snapshot",
 	}
 	for _, name := range expectedResources {
 		if _, ok := p.ResourcesMap[name]; !ok {
 			t.Errorf("resource %s is not registered", name)
 		}
 	}
-	for _, name := range []string{"latticeve_volume_snapshot", "latticeve_vm_snapshot"} {
-		if _, ok := p.ResourcesMap[name]; ok {
-			t.Errorf("unsupported resource %s should not be registered", name)
-		}
-	}
-	if _, ok := p.ResourcesMap["latticeve_volume"].Schema["source_snapshot_id"]; ok {
-		t.Error("latticeve_volume should not expose unsupported source_snapshot_id")
+	if _, ok := p.ResourcesMap["latticeve_volume"].Schema["source_snapshot_id"]; !ok {
+		t.Error("latticeve_volume should expose source_snapshot_id")
 	}
 	expectedDataSources := []string{
 		"latticeve_accounts", "latticeve_projects", "latticeve_zones", "latticeve_hosts",
@@ -65,6 +61,15 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 		if _, ok := p.DataSourcesMap[name]; !ok {
 			t.Errorf("data source %s is not registered", name)
 		}
+	}
+	if _, ok := p.ResourcesMap["latticeve_template"].Schema["source_url"]; !ok {
+		t.Error("latticeve_template should expose source_url")
+	}
+	if _, ok := p.ResourcesMap["latticeve_template"].Schema["source_sha256"]; !ok {
+		t.Error("latticeve_template should expose source_sha256")
+	}
+	if _, ok := p.ResourcesMap["latticeve_template"].Schema["import_error"]; !ok {
+		t.Error("latticeve_template should expose import_error")
 	}
 }
 

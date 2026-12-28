@@ -91,6 +91,8 @@ The current LatticeVE API does not expose DELETE endpoints for these resources. 
 - `latticeve_floating_ip`
 - `latticeve_load_balancer`
 - `latticeve_volume`
+- `latticeve_volume_snapshot`
+- `latticeve_vm_snapshot`
 - `latticeve_k3s_cluster`
 - `latticeve_ssh_key`
 - `latticeve_api_key`
@@ -113,15 +115,14 @@ The current LatticeVE API does not expose DELETE endpoints for these resources. 
 - Firecracker k3s clusters do not expose SSH access in the LatticeVE UI. The provider rejects `ssh_authorized_keys` and `ssh_key_ids` when `runtime = "firecracker"`. If `runtime` is omitted, the API derives the runtime from the template format; SSH keys remain available for libvirt clusters.
 - `latticeve_provider_network` starts disabled on creation. Set `state = "enabled"` to activate it; updates call the `/state` endpoint.
 - `latticeve_storage_pool` accepts a single `backend_config` block, including write-only `ceph_secret` for Ceph pools. `backend_config` is sent as an object to the API and exposed as a one-element block in Terraform; the API never returns `ceph_secret`, so reads preserve it through write-only semantics instead of replacing the pool.
-- `latticeve_template` accepts an optional `image_file` that is streamed to the controller during creation. The path must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB; symlinks escaping that directory, devices, FIFOs, and directories are rejected.
+- `latticeve_template` accepts either an optional `image_file` streamed during creation or an asynchronous `source_url` (with optional `source_sha256`). `source_url` accepts public HTTPS URLs, including presigned object-store URLs; the controller rejects private/link-local/metadata targets and verifies checksum, size, and quota limits. The provider waits for URL imports to reach `ready` or `error` (setting computed `import_error`). `image_file` must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB; symlinks escaping that directory, devices, FIFOs, and directories are rejected.
 - `latticeve_smtp_settings` manages the cluster-wide SMTP and notification singleton through `GET`/`PUT /api/v1/cluster/smtp` and requires a system-admin API key. `password` is sensitive and write-only; omit it to preserve the stored password, or set `clear_password = true` to clear it. The API has no DELETE endpoint, so destroy removes the resource from state and leaves the controller settings unchanged.
-- `latticeve_volume` supports resize, attach, and detach. `latticeve_iso` supports attach and detach. `latticeve_floating_ip` supports associate and disassociate.
+- `latticeve_volume` supports resize, attach, and detach, including asynchronous online KVM operations, and accepts `source_snapshot_id` to clone a ready volume snapshot (zone/storage pool default from the snapshot; size defaults from the snapshot and may grow). The provider waits for transitional volume states (`creating`, `attaching`, `detaching`, `resizing`) to settle. `latticeve_iso` supports attach and detach. `latticeve_floating_ip` supports associate and disassociate.
+- `latticeve_volume_snapshot` and `latticeve_vm_snapshot` create host-side snapshots asynchronously and wait for `ready` (or fail with the bounded API `error`). `latticeve_vm_snapshot` captures the root disk and attached data volumes; `include_memory = true` is rejected by the controller, and `quiesce = true` freezes guest filesystems on KVM.
 - `latticeve_instance_group` and `latticeve_affinity_group` manage `vm_ids` membership through the membership endpoints.
 - `latticeve_autoscale_group` updates min/max/desired members and `state` through the `/scale` endpoint.
 - `latticeve_project_member` and `latticeve_account_member` create or replace role assignments through the members endpoint.
-- Several API operations are asynchronous. The provider does not wait for jobs; a subsequent read observes the controller's current state.
-
-Volume and VM snapshot resources are not registered because the current LatticeVE controller returns `501 Not Implemented` for snapshot creation and volume seeding. `latticeve_volume` no longer exposes `source_snapshot_id`.
+- Template URL imports, volume clone/attach/detach/resize transitions, and snapshot create/delete operations are waited on until they reach a terminal state. Other asynchronous VM/network jobs still surface through subsequent reads of the controller state.
 
 ### API reliability and validation
 
@@ -202,5 +203,5 @@ The release is published automatically; prerelease tags such as `v0.1.0-rc.1` ar
 ## Limitations
 
 - Create-only resources listed above cannot be deleted by Terraform until LatticeVE adds delete endpoints.
-- Async jobs are not polled or waited on.
+- VM/network action jobs are not waited on beyond the resource operations listed above; reads observe current controller state.
 - Provider schemas are generated directly in Go; Terraform Registry-style documentation is maintained under `docs/`.

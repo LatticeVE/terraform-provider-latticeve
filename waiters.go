@@ -1,0 +1,143 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+)
+
+const providerWaitTimeout = 30 * time.Minute
+
+func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, id string, evaluate func(map[string]any) (bool, error)) (map[string]any, error) {
+	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	defer cancel()
+	for {
+		data, err := client.Get(waitCtx, listPath, nil)
+		if err != nil {
+			return nil, err
+		}
+		items, err := listItems(data, wrapper)
+		if err != nil {
+			return nil, err
+		}
+		obj := findByID(items, id)
+		if obj == nil {
+			return nil, fmt.Errorf("resource %s disappeared while waiting for completion", id)
+		}
+		done, err := evaluate(obj)
+		if err != nil {
+			return nil, err
+		}
+		if done {
+			return obj, nil
+		}
+		select {
+		case <-waitCtx.Done():
+			return nil, fmt.Errorf("timed out waiting for resource %s: %w", id, waitCtx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrapper, id string) error {
+	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	defer cancel()
+	for {
+		data, err := client.Get(waitCtx, listPath, nil)
+		if err != nil {
+			if isNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		items, err := listItems(data, wrapper)
+		if err != nil {
+			return err
+		}
+		obj := findByID(items, id)
+		if obj == nil {
+			return nil
+		}
+		switch toString(obj["state"]) {
+		case "deleted", "error":
+			return nil
+		}
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("timed out waiting for resource %s deletion: %w", id, waitCtx.Err())
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func waitForTemplateReady(ctx context.Context, client *Client, d *schema.ResourceData) (map[string]any, error) {
+	return waitForListedState(ctx, client, projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates")(d), "templates", d.Id(), func(obj map[string]any) (bool, error) {
+		switch toString(obj["state"]) {
+		case "preparing", "":
+			return false, nil
+		case "ready", "disabled":
+			return true, nil
+		case "error":
+			detail := toString(obj["import_error"])
+			if detail == "" {
+				detail = "the controller reported an unspecified import error"
+			}
+			return true, fmt.Errorf("template import failed: %s", detail)
+		default:
+			return true, nil
+		}
+	})
+}
+
+func waitForVolumeSettled(ctx context.Context, client *Client, d *schema.ResourceData) (map[string]any, error) {
+	return waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/volumes", d), "volumes", d.Id(), func(obj map[string]any) (bool, error) {
+		switch toString(obj["state"]) {
+		case "creating", "attaching", "detaching", "resizing":
+			return false, nil
+		case "error":
+			return true, fmt.Errorf("volume %s entered the error state", d.Id())
+		case "deleting", "deleted":
+			return true, fmt.Errorf("volume %s was deleted while waiting for completion", d.Id())
+		default:
+			return true, nil
+		}
+	})
+}
+
+func waitVolumeIfTransitional(ctx context.Context, client *Client, d *schema.ResourceData, volume map[string]any) (map[string]any, error) {
+	switch toString(volume["state"]) {
+	case "creating", "attaching", "detaching", "resizing":
+		return waitForVolumeSettled(ctx, client, d)
+	case "error":
+		return volume, fmt.Errorf("volume %s entered the error state", d.Id())
+	default:
+		return volume, nil
+	}
+}
+
+func waitForSnapshotReady(ctx context.Context, client *Client, listPath, wrapper, id string, allowRevert bool) (map[string]any, error) {
+	return waitForListedState(ctx, client, listPath, wrapper, id, func(obj map[string]any) (bool, error) {
+		state := toString(obj["state"])
+		switch state {
+		case "creating", "reverting":
+			return false, nil
+		case "error":
+			detail := toString(obj["error"])
+			if detail == "" {
+				detail = "the controller reported an unspecified snapshot error"
+			}
+			return true, fmt.Errorf("snapshot %s failed: %s", id, detail)
+		case "ready":
+			return true, nil
+		case "deleting", "deleted":
+			return true, fmt.Errorf("snapshot %s was deleted while waiting for completion", id)
+		default:
+			if allowRevert && state == "" {
+				return false, nil
+			}
+			return true, nil
+		}
+	})
+}

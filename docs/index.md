@@ -65,6 +65,8 @@ The current LatticeVE API has no DELETE endpoints for these resources. Terraform
 - `latticeve_floating_ip`
 - `latticeve_load_balancer`
 - `latticeve_volume`
+- `latticeve_volume_snapshot`
+- `latticeve_vm_snapshot`
 - `latticeve_k3s_cluster`
 - `latticeve_ssh_key`
 - `latticeve_api_key`
@@ -119,10 +121,10 @@ Resources with parent IDs support Terraform import using `<parent-id>/<resource-
 
 - Create-only resources listed above cannot be deleted through Terraform.
 - `latticeve_smtp_settings` is a singleton with no DELETE endpoint; Terraform destroy removes it from state and leaves the controller settings unchanged. It requires a system-admin API key.
-- Asynchronous API jobs are not polled; reads observe current controller state.
+- Template URL imports, volume transitions, and snapshot create/delete operations are polled until completion; other asynchronous API jobs still require a subsequent read to observe state.
 - Firecracker k3s clusters do not support SSH keys. Setting `ssh_authorized_keys` or `ssh_key_ids` with `runtime = "firecracker"` is rejected at plan time.
-- Volume and VM snapshot resources are not registered because the current LatticeVE controller returns `501 Not Implemented` for snapshot creation and volume seeding. `latticeve_volume` does not expose `source_snapshot_id`.
-- `latticeve_template.image_file` must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB. Symlinks escaping that directory, devices, FIFOs, and directories are rejected; the file is streamed to the controller.
+- `latticeve_volume` exposes `source_snapshot_id` for cloning ready volume snapshots. `latticeve_volume_snapshot` and `latticeve_vm_snapshot` manage real host-side snapshots; VM snapshot memory capture (`include_memory = true`) is rejected by the controller and `quiesce = true` is supported on KVM.
+- `latticeve_template` accepts `source_url` (public HTTPS, including presigned query strings) and optional `source_sha256` for asynchronous controller-side imports, or `image_file` for a direct upload. `image_file` must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB. Symlinks escaping that directory, devices, FIFOs, and directories are rejected.
 - Transient API failures (`408`, `429`, `500`, `502`, `503`, `504`, and transient network errors) are retried up to three times with bounded exponential backoff for idempotent requests and requests with an `Idempotency-Key`; `Retry-After` is honored up to 30 seconds.
 - API error bodies are capped at 64 KiB, parsed as Problem Details, and sanitized; raw non-JSON error bodies are not echoed in diagnostics.
 - Inputs such as URLs, CIDRs, IP addresses, ports, priorities, ASN/hold times, sizes, device names, and absolute storage paths are validated at plan time. OIDC endpoints require HTTPS, URLs fetched by the controller reject metadata, link-local, and loopback targets, and plaintext HTTP ISO URLs produce a warning.

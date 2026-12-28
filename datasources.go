@@ -191,7 +191,7 @@ func dataSourceTemplates() *schema.Resource {
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "image_ref"),
 			field(kindString, "os_type"), field(kindString, "format"), field(kindInt, "minimum_cpus"),
 			field(kindInt, "minimum_memory_bytes"), field(kindInt, "raw_size_bytes"), field(kindString, "raw_sha256"),
-			field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+			field(kindString, "import_error"), field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
 }
