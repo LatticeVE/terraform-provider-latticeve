@@ -90,7 +90,7 @@ List data sources cover the corresponding resources (plus `latticeve_ports` for 
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_project`, `latticeve_zone`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_template`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_project`, `latticeve_zone`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 
