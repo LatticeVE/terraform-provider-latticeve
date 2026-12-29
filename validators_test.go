@@ -187,3 +187,22 @@ func TestValidateBGPAndIntRange(t *testing.T) {
 	expectInvalid(t, asn, 0)
 	expectInvalid(t, asn, 4294967296)
 }
+
+func TestValidateHTTPOrHTTPSURL(t *testing.T) {
+	for _, value := range []string{
+		"https://hooks.example.com/latticeve",
+		"http://127.0.0.1:9000/alerts",
+		"https://alerts.internal:8443/v1/webhook?token=abc",
+	} {
+		expectValid(t, validateHTTPOrHTTPSURL, value)
+	}
+	for _, value := range []string{
+		"",
+		"ftp://example.com/webhook",
+		"https://",
+		"https://hooks.example.com/with space",
+		"hooks.example.com/webhook",
+	} {
+		expectInvalid(t, validateHTTPOrHTTPSURL, value)
+	}
+}

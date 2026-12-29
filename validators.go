@@ -407,3 +407,19 @@ func validateBGPHoldTime(i interface{}, k string) ([]string, []error) {
 	}
 	return nil, nil
 }
+
+func validateHTTPOrHTTPSURL(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected a string", k)}
+	}
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) < 8 || len(trimmed) > 2048 || strings.ContainsAny(trimmed, " \t\r\n\x00") || containsControlRune(trimmed) {
+		return nil, []error{fmt.Errorf("%s must be a valid HTTP or HTTPS URL (8-2048 characters, no whitespace)", k)}
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return nil, []error{fmt.Errorf("%s must be a valid http:// or https:// URL", k)}
+	}
+	return nil, nil
+}
