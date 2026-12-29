@@ -27,8 +27,11 @@ data "latticeve_templates" "project" {
 
 ### Optional
 
+- `format` (String) Filter templates by format (raw or firecracker_ext4).
 - `id` (String) Filter results by resource UUID.
+- `k3s_version` (String) Filter official K3s templates by exact k3s_version.
 - `name` (String) Filter results by resource name.
+- `official_k3s_only` (Boolean) When true, return only templates from the official LatticeVE K3s image catalog.
 - `project_id` (String) Project UUID; omit for global templates.
 
 ### Read-Only
@@ -40,14 +43,18 @@ data "latticeve_templates" "project" {
 
 Read-Only:
 
+- `cilium_version` (String)
 - `created_at` (String)
 - `format` (String)
 - `id` (String)
 - `image_ref` (String)
 - `import_error` (String)
+- `k3s_version` (String)
+- `kernel_version` (String)
 - `minimum_cpus` (Number)
 - `minimum_memory_bytes` (Number)
 - `name` (String)
+- `official_k3s` (Boolean)
 - `os_type` (String)
 - `project_id` (String)
 - `raw_sha256` (String)

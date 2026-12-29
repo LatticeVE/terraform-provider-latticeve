@@ -28,6 +28,7 @@ data "latticeve_load_balancers" "all" {
 ### Optional
 
 - `id` (String) Filter results by resource UUID.
+- `k3s_cluster_id` (String) Filter load balancers synced for a K3s cluster UUID.
 - `name` (String) Filter results by resource name.
 
 ### Read-Only
@@ -43,8 +44,14 @@ Read-Only:
 - `created_at` (String)
 - `desired_generation` (Number)
 - `id` (String)
+- `k3s_cluster_id` (String)
+- `k3s_port_name` (String)
+- `k3s_service_name` (String)
+- `k3s_service_namespace` (String)
 - `name` (String)
+- `network_id` (String)
 - `observed_generation` (Number)
+- `ovn_error` (String)
 - `project_id` (String)
 - `protocol` (String)
 - `state` (String)

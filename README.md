@@ -64,7 +64,7 @@ The provider rejects non-loopback `http://` endpoints by default, rejects endpoi
 
 ### Secret and state handling
 
-Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_smtp_settings.password`, and `latticeve_oidc_provider.client_secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
+Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
 
 Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, and `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data` and `latticeve_vpn_tunnel.pre_shared_key`) are stored in Terraform state. Use encrypted remote state and restrict access to it.
 
@@ -81,16 +81,16 @@ Generated documentation is checked in under `docs/` and validated in CI.
 
 Resources are grouped by LatticeVE API area:
 
-- **Access and tenancy:** accounts, account/project members, projects, API keys, SSH keys, OIDC providers, and SMTP settings
+- **Access, tenancy, and observability:** accounts, account/project members, projects, API keys, SSH keys, OIDC providers, SMTP settings, and alert webhooks
 - **Infrastructure:** zones, hosts, storage pools, provider networks, networks, network offerings, templates, VM offerings, and ISOs
 - **Networking:** VPCs, VPC routes, VPC peerings, security groups and rules, floating IPs, load balancers, port forwarding, VPN tunnels, and BGP peers
-- **Compute, storage, and K3s:** VMs, instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, and VM snapshots
+- **Compute, storage, and K3s:** VMs, instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
 
-List data sources cover the corresponding resources. `latticeve_vms` supports filtering by `k3s_cluster_id` in addition to `id` and `name`.
+List data sources cover the corresponding resources (plus `latticeve_ports` for OVN port and dual-stack IP inspection). `latticeve_vms` and `latticeve_load_balancers` support filtering by `k3s_cluster_id`, and `latticeve_templates` supports filtering by `official_k3s_only`, `k3s_version`, and `format`.
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_project`, `latticeve_zone`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_template`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_project`, `latticeve_zone`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 

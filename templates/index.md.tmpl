@@ -18,7 +18,7 @@ The LatticeVE provider manages infrastructure and tenancy resources through the 
 
 - Non-loopback `http://` endpoints are rejected by default. The provider rejects endpoints with userinfo, query strings, or fragments, and does not follow HTTP redirects, so bearer credentials are not forwarded or downgraded.
 - Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_smtp_settings.password`, and `latticeve_oidc_provider.client_secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
-- Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_vpn_tunnel.pre_shared_key`) are stored in Terraform state; use encrypted remote state and restrict access to it.
+- Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_vpn_tunnel.pre_shared_key`, `latticeve_template.source_url`) are stored in Terraform state; use encrypted remote state and restrict access to it.
 
 ## Create-only Resources
 
@@ -30,7 +30,6 @@ The current LatticeVE API has no DELETE endpoints for these resources. Terraform
 - `latticeve_host`
 - `latticeve_storage_pool`
 - `latticeve_provider_network` (state can be changed through the `/state` endpoint)
-- `latticeve_template`
 - `latticeve_vm_offering`
 - `latticeve_network_offering`
 

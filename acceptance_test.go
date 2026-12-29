@@ -278,6 +278,19 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.templates)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"templates": items})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/templates/"):
+		id := strings.TrimPrefix(path, "/api/v1/templates/")
+		m.mu.Lock()
+		_, ok := m.templates[id]
+		if ok {
+			delete(m.templates, id)
+		}
+		m.mu.Unlock()
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && path == "/api/v1/vm-offerings":
 		body, ok := decodeBody(w, r, "name", "cpus", "memory_bytes", "root_disk_bytes")
 		if !ok {

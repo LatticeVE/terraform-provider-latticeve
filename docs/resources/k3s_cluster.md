@@ -41,7 +41,8 @@ resource "latticeve_k3s_cluster" "demo" {
   upgrade_channel      = "patch"
 }
 
-# Firecracker microVM k3s cluster (no SSH keys)
+# Firecracker microVM k3s cluster using the official K3s image catalog
+# (template_id is omitted and auto-resolved from k3s_version)
 resource "latticeve_k3s_cluster" "firecracker" {
   project_id                = latticeve_project.example.id
   name                      = "fc-k3s"
@@ -50,7 +51,6 @@ resource "latticeve_k3s_cluster" "firecracker" {
   runtime                   = "firecracker"
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
-  template_id               = latticeve_template.firecracker_k3s.id
   control_plane_offering_id = latticeve_vm_offering.small.id
   worker_offering_id        = latticeve_vm_offering.small.id
   control_plane_count       = 1
@@ -68,7 +68,6 @@ resource "latticeve_k3s_cluster" "firecracker" {
 - `name` (String) Cluster name.
 - `network_id` (String) Project network UUID.
 - `project_id` (String) Project owning the cluster.
-- `template_id` (String) Node template UUID.
 - `worker_offering_id` (String) Worker VM offering UUID.
 
 ### Optional
@@ -86,6 +85,7 @@ resource "latticeve_k3s_cluster" "firecracker" {
 - `ssh_authorized_keys` (Set of String) Raw SSH public keys injected into libvirt nodes. Not supported for Firecracker.
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into libvirt nodes. Not supported for Firecracker.
 - `storage_pool_id` (String) Storage pool UUID.
+- `template_id` (String) Optional node template UUID. For Firecracker clusters, omit to auto-resolve the ready official image matching k3s_version; update in-place alongside k3s_version during rolling upgrades.
 - `upgrade_channel` (String) Automatic upgrade channel: stable, latest, or patch.
 - `worker_count` (Number) Worker count.
 

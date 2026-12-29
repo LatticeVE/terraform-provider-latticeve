@@ -187,3 +187,63 @@ func TestValidateBGPAndIntRange(t *testing.T) {
 	expectInvalid(t, asn, 0)
 	expectInvalid(t, asn, 4294967296)
 }
+
+func TestValidateHTTPOrHTTPSURL(t *testing.T) {
+	for _, value := range []string{
+		"https://hooks.example.com/latticeve",
+		"https://10.0.10.20:8443/alerts",
+		"https://alerts.internal:8443/v1/webhook?token=abc",
+	} {
+		expectValid(t, validateHTTPOrHTTPSURL, value)
+	}
+	for _, value := range []string{
+		"",
+		"ftp://example.com/webhook",
+		"https://",
+		"https://hooks.example.com/with space",
+		"hooks.example.com/webhook",
+		"http://127.0.0.1:9000/alerts",
+		"https://localhost:9000/alerts",
+		"https://[::1]:9000/alerts",
+		"https://169.254.169.254/latest/meta-data",
+		"http://metadata.google.internal/computeMetadata/v1",
+		"https://100.100.100.200/latest",
+		"https://[fd00:ec2::254]/latest",
+		"https://[::ffff:169.254.169.254]/latest",
+		"https://user:pass@hooks.example.com/hook",
+	} {
+		expectInvalid(t, validateHTTPOrHTTPSURL, value)
+	}
+}
+
+func TestValidateTemplateSourceURL(t *testing.T) {
+	for _, value := range []string{
+		"",
+		"https://objects.example.com/image.raw?sig=secret",
+		"https://8.8.8.8/image.raw",
+		"https://[2606:4700:4700::1111]/image.raw",
+	} {
+		expectValid(t, validateTemplateSourceURL, value)
+	}
+	for _, value := range []string{
+		"http://objects.example.com/image.raw",
+		"https://localhost/image.raw",
+		"https://127.0.0.1/image.raw",
+		"https://[::1]/image.raw",
+		"https://10.0.0.1/image.raw",
+		"https://172.16.0.1/image.raw",
+		"https://192.168.1.1/image.raw",
+		"https://169.254.169.254/latest/meta-data",
+		"https://metadata.google.internal/computeMetadata/v1",
+		"https://[::ffff:127.0.0.1]/image.raw",
+		"https://100.64.0.1/image.raw",
+		"https://0.1.2.3/image.raw",
+		"https://[64:ff9b::10.0.0.1]/image.raw",
+		"https://objects.example.com:99999/image.raw",
+		"https://[2001:db8::1]/image.raw",
+		"https://user:pass@objects.example.com/image.raw",
+		"https://objects.example.com/image.raw#fragment",
+	} {
+		expectInvalid(t, validateTemplateSourceURL, value)
+	}
+}

@@ -251,17 +251,70 @@ func validateTemplateSourceURL(i interface{}, k string) ([]string, []error) {
 	if value == "" {
 		return nil, nil
 	}
-	if len(value) > 2048 || strings.ContainsAny(value, "\x00\r\n\t ") {
+	if len(value) > 2048 || strings.ContainsAny(value, "\x00\r\n\t ") || containsControlRune(value) {
 		return nil, []error{fmt.Errorf("%s must be at most 2048 characters without whitespace", k)}
 	}
 	parsed, err := url.Parse(value)
-	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawFragment != "" {
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Opaque != "" || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || parsed.RawFragment != "" {
 		return nil, []error{fmt.Errorf("%s must be a public HTTPS URL without userinfo or fragment", k)}
 	}
-	if strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".") == "localhost" {
-		return nil, []error{fmt.Errorf("%s must not target localhost", k)}
+	host := parsed.Hostname()
+	if err := rejectSensitiveURLHost(host); err != nil {
+		return nil, []error{fmt.Errorf("%s: %v", k, err)}
+	}
+	if err := rejectNonPublicTemplateHost(host); err != nil {
+		return nil, []error{fmt.Errorf("%s: %v", k, err)}
+	}
+	if port := parsed.Port(); port != "" {
+		var n int
+		for _, r := range port {
+			if r < '0' || r > '9' {
+				return nil, []error{fmt.Errorf("%s has an invalid port", k)}
+			}
+			n = n*10 + int(r-'0')
+			if n > 65535 {
+				return nil, []error{fmt.Errorf("%s has an invalid port", k)}
+			}
+		}
+		if n < 1 {
+			return nil, []error{fmt.Errorf("%s has an invalid port", k)}
+		}
 	}
 	return nil, nil
+}
+
+var forbiddenTemplateHostPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("255.255.255.255/32"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func rejectNonPublicTemplateHost(host string) error {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil
+	}
+	addr = addr.Unmap()
+	if addr.Zone() != "" || !addr.IsGlobalUnicast() || addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+		return fmt.Errorf("host %q is not a public address", host)
+	}
+	for _, prefix := range forbiddenTemplateHostPrefixes {
+		if prefix.Contains(addr) {
+			return fmt.Errorf("host %q is not a public address", host)
+		}
+	}
+	return nil
 }
 
 func validateSHA256Hex(i interface{}, k string) ([]string, []error) {
@@ -404,6 +457,25 @@ func validateBGPHoldTime(i interface{}, k string) ([]string, []error) {
 	}
 	if value < 3 || value > 65535 {
 		return nil, []error{fmt.Errorf("%s must be 0 (controller default) or between 3 and 65535", k)}
+	}
+	return nil, nil
+}
+
+func validateHTTPOrHTTPSURL(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected a string", k)}
+	}
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) < 8 || len(trimmed) > 2048 || strings.ContainsAny(trimmed, " \t\r\n\x00") || containsControlRune(trimmed) {
+		return nil, []error{fmt.Errorf("%s must be a valid HTTP or HTTPS URL (8-2048 characters, no whitespace)", k)}
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Opaque != "" || parsed.Host == "" || parsed.User != nil {
+		return nil, []error{fmt.Errorf("%s must be a valid http:// or https:// URL without userinfo", k)}
+	}
+	if err := rejectSensitiveURLHost(parsed.Hostname()); err != nil {
+		return nil, []error{fmt.Errorf("%s: %v", k, err)}
 	}
 	return nil, nil
 }

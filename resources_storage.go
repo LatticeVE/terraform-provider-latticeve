@@ -43,7 +43,11 @@ func resourceVolume() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(volume["id"]))
+			id, err := requireResourceID(volume, "volume")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, volume); err != nil {
 				return err
 			}
@@ -59,10 +63,16 @@ func resourceVolume() *schema.Resource {
 				if err != nil {
 					return err
 				}
-				if obj, err := unwrapObject(attachData, "volume"); err == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(attachData, "volume")
+				if err != nil {
+					return fmt.Errorf("attach volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				if gotVM := toString(settled["attached_vm_id"]); gotVM != desiredVM {
+					return fmt.Errorf("volume %s attach failed: expected attached_vm_id=%q, settled state=%q attached_vm_id=%q", d.Id(), desiredVM, toString(settled["state"]), gotVM)
 				}
 			}
 			return nil
@@ -81,14 +91,22 @@ func resourceVolume() *schema.Resource {
 		},
 		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if d.HasChange("size_bytes") {
-				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/resize", d), map[string]any{"size_bytes": d.Get("size_bytes").(int)}, nil)
+				targetSize := d.Get("size_bytes").(int)
+				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/resize", d), map[string]any{"size_bytes": targetSize}, nil)
 				if err != nil {
 					return err
 				}
-				if obj, err := unwrapObject(data, "volume"); err == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(data, "volume")
+				if err != nil {
+					return fmt.Errorf("resize volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				gotSize, sizeErr := toInt64(settled["size_bytes"])
+				if sizeErr != nil || int(gotSize) < targetSize {
+					return fmt.Errorf("volume %s resize failed: expected size_bytes>=%d, settled state=%q size_bytes=%v", d.Id(), targetSize, toString(settled["state"]), settled["size_bytes"])
 				}
 			}
 			oldVMRaw, newVMRaw := d.GetChange("vm_id")
@@ -97,14 +115,21 @@ func resourceVolume() *schema.Resource {
 			oldDevice, newDevice := toString(oldDeviceRaw), toString(newDeviceRaw)
 			if oldVM != "" && (oldVM != newVM || oldDevice != newDevice) {
 				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/detach", d), nil, nil)
-				if err != nil && !isNotFound(err) {
-					return err
-				}
-				if err == nil {
-					if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-						if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-							return err
-						}
+				if err != nil {
+					if !isNotFound(err) {
+						return err
+					}
+				} else {
+					obj, err := unwrapObject(data, "volume")
+					if err != nil {
+						return fmt.Errorf("detach volume: %w", err)
+					}
+					settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+					if err != nil {
+						return err
+					}
+					if gotVM := toString(settled["attached_vm_id"]); gotVM != "" {
+						return fmt.Errorf("volume %s detach failed: settled state=%q still attached to VM %q", d.Id(), toString(settled["state"]), gotVM)
 					}
 				}
 			}
@@ -117,10 +142,16 @@ func resourceVolume() *schema.Resource {
 				if err != nil {
 					return err
 				}
-				if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(data, "volume")
+				if err != nil {
+					return fmt.Errorf("attach volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				if gotVM := toString(settled["attached_vm_id"]); gotVM != newVM {
+					return fmt.Errorf("volume %s attach failed: expected attached_vm_id=%q, settled state=%q attached_vm_id=%q", d.Id(), newVM, toString(settled["state"]), gotVM)
 				}
 			}
 			return nil
@@ -128,14 +159,21 @@ func resourceVolume() *schema.Resource {
 		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if attached := toString(d.Get("attached_vm_id")); attached != "" {
 				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/detach", d), nil, nil)
-				if err != nil && !isNotFound(err) {
-					return err
-				}
-				if err == nil {
-					if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-						if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-							return err
-						}
+				if err != nil {
+					if !isNotFound(err) {
+						return err
+					}
+				} else {
+					obj, err := unwrapObject(data, "volume")
+					if err != nil {
+						return fmt.Errorf("detach volume: %w", err)
+					}
+					settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+					if err != nil {
+						return err
+					}
+					if gotVM := toString(settled["attached_vm_id"]); gotVM != "" {
+						return fmt.Errorf("volume %s detach before delete failed: settled state=%q still attached to VM %q", d.Id(), toString(settled["state"]), gotVM)
 					}
 				}
 			}
@@ -160,6 +198,7 @@ func resourceVolumeSnapshot() *schema.Resource {
 		field(kindString, "host_id").computed().desc("Host storing the snapshot artifact."),
 		field(kindString, "storage_pool_id").computed().desc("Storage pool storing the snapshot artifact."),
 		field(kindString, "error").computed().desc("Last snapshot operation error."),
+		field(kindString, "policy_id").computed().desc("Snapshot policy UUID if created by a scheduled policy."),
 		field(kindString, "state").computed().desc("Snapshot state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
@@ -226,6 +265,7 @@ func resourceVMSnapshot() *schema.Resource {
 			field(kindString, "storage_pool_id").computed(),
 		).desc("Root and data disks captured by the VM snapshot."),
 		field(kindString, "error").computed().desc("Last snapshot operation error."),
+		field(kindString, "policy_id").computed().desc("Snapshot policy UUID if created by a scheduled policy."),
 		field(kindString, "state").computed().desc("Snapshot state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
@@ -269,4 +309,38 @@ func waitVMSnapshotState(ctx context.Context, client *Client, d *schema.Resource
 		return obj, nil
 	}
 	return waitForSnapshotReady(ctx, client, resolvePath("/api/v1/projects/{project_id}/vm-snapshots", d), "snapshots", d.Id(), true)
+}
+
+func resourceSnapshotPolicy() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").required().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project owning the snapshot policy."),
+		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Snapshot policy name."),
+		field(kindString, "target_type").required().forceNew().validateWith(validation.StringInSlice([]string{"vm", "volume"}, false)).desc("Target resource type: vm or volume."),
+		field(kindString, "target_id").required().forceNew().validateWith(validateUUIDString).desc("Target VM or volume UUID."),
+		field(kindInt, "interval_minutes").required().validateWith(validation.IntBetween(15, 43200)).desc("Snapshot interval in minutes (15-43200)."),
+		field(kindInt, "retention_count").required().validateWith(validation.IntBetween(1, 100)).desc("Maximum number of policy-created snapshots to retain (1-100)."),
+		field(kindInt, "retention_days").optional().defaultVal(0).validateWith(validation.IntBetween(0, 3650)).desc("Optional maximum snapshot age in days (0-3650; 0 disables age pruning)."),
+		field(kindBool, "quiesce").optional().defaultVal(false).desc("Freeze guest filesystems on KVM while copying VM disks."),
+		field(kindBool, "enabled").optional().computed().desc("Whether the snapshot policy is enabled."),
+		field(kindString, "last_run_at").computed().desc("Timestamp of the last scheduled run."),
+		field(kindString, "next_run_at").computed().desc("Timestamp of the next scheduled run."),
+		field(kindString, "last_error").computed().desc("Last policy execution error, if any."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE scheduled snapshot retention policy for a VM or volume.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies"),
+		createWrapper: "policy",
+		readPath:      pathTemplate("/api/v1/projects/{project_id}/snapshot-policies"),
+		readWrapper:   "policies",
+		updatePath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies/{id}"),
+		updateMethod:  "PATCH",
+		updateFields:  []string{"name", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled"},
+		updateWrapper: "policy",
+		deletePath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies/{id}"),
+		importFields:  []string{"project_id"},
+	})
 }

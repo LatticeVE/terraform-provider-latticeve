@@ -61,8 +61,14 @@ func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrappe
 			return nil
 		}
 		switch toString(obj["state"]) {
-		case "deleted", "error":
+		case "deleted":
 			return nil
+		case "error":
+			detail := toString(obj["error"])
+			if detail == "" {
+				detail = "the controller reported an error during deletion"
+			}
+			return fmt.Errorf("resource %s deletion failed: %s", id, detail)
 		}
 		select {
 		case <-waitCtx.Done():

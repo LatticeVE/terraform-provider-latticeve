@@ -98,6 +98,9 @@ func TestTemplateResourceWaitsForURLImport(t *testing.T) {
 	if !diags.HasError() || !strings.Contains(diags[0].Summary, "checksum") {
 		t.Fatalf("template import error diagnostics=%v, want checksum detail", diags)
 	}
+	if failing.Id() != templateID || !strings.Contains(diags[0].Summary, templateID) {
+		t.Fatalf("failed template create id=%q diagnostics=%v, want retained id %q", failing.Id(), diags, templateID)
+	}
 }
 
 func TestVolumeResourceCloneAndAsyncAttachWait(t *testing.T) {
@@ -254,5 +257,127 @@ func TestVolumeAndVMSnapshotResourcesWaitAndDelete(t *testing.T) {
 	}
 	if diags := vmResource.DeleteContext(context.Background(), vmData, client); diags.HasError() {
 		t.Fatalf("VM snapshot delete diagnostics: %v", diags)
+	}
+}
+
+func TestWaitForListedDeletionReturnsErrorOnErrorState(t *testing.T) {
+	projectID := "00000000-0000-4000-8000-000000000830"
+	snapID := "00000000-0000-4000-8000-000000000831"
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodGet:
+			writeJSON(w, http.StatusOK, map[string]any{"snapshots": []any{
+				map[string]any{"id": snapID, "state": "error", "error": "host failed to unlink snapshot"},
+			}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	err := waitForListedDeletion(context.Background(), client, "/api/v1/projects/"+projectID+"/volume-snapshots", "snapshots", snapID)
+	if err == nil || !strings.Contains(err.Error(), "host failed to unlink snapshot") {
+		t.Fatalf("waitForListedDeletion err=%v, want error containing failure detail", err)
+	}
+}
+
+func TestVolumeAttachDetachResizeRevertReturnsError(t *testing.T) {
+	projectID := "00000000-0000-4000-8000-000000000840"
+	volumeID := "00000000-0000-4000-8000-000000000841"
+	vmID := "00000000-0000-4000-8000-000000000842"
+	basePath := "/api/v1/projects/" + projectID + "/volumes"
+
+	// 1. Attach reverts to available with empty attached_vm_id.
+	attachRevertClient := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath:
+			writeJSON(w, http.StatusCreated, map[string]any{"volume": map[string]any{"id": volumeID, "project_id": projectID, "name": "v1", "size_bytes": 1073741824, "format": "raw", "state": "available"}})
+		case r.Method == http.MethodPost && r.URL.Path == basePath+"/"+volumeID+"/attach":
+			writeJSON(w, http.StatusOK, map[string]any{"volume": map[string]any{"id": volumeID, "project_id": projectID, "name": "v1", "size_bytes": 1073741824, "format": "raw", "state": "attaching"}})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			writeJSON(w, http.StatusOK, map[string]any{"volumes": []any{map[string]any{"id": volumeID, "project_id": projectID, "name": "v1", "size_bytes": 1073741824, "format": "raw", "state": "available", "attached_vm_id": ""}}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	res := resourceVolume()
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"project_id": projectID,
+		"name":       "v1",
+		"size_bytes": 1073741824,
+		"vm_id":      vmID,
+	})
+	diags := res.CreateContext(context.Background(), d, attachRevertClient)
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "attach failed") {
+		t.Fatalf("expected attach revert error, got %v", diags)
+	}
+	if d.Get("attached_vm_id") != "" || d.Get("state") != "available" {
+		t.Fatalf("expected state refreshed on failed createCustom, got state=%v attached_vm_id=%v", d.Get("state"), d.Get("attached_vm_id"))
+	}
+
+	// 2. Detach reverts to attached during delete.
+	detachRevertClient := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath+"/"+volumeID+"/detach":
+			writeJSON(w, http.StatusOK, map[string]any{"volume": map[string]any{"id": volumeID, "project_id": projectID, "name": "v1", "size_bytes": 1073741824, "format": "raw", "state": "detaching", "attached_vm_id": vmID}})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			writeJSON(w, http.StatusOK, map[string]any{"volumes": []any{map[string]any{"id": volumeID, "project_id": projectID, "name": "v1", "size_bytes": 1073741824, "format": "raw", "state": "attached", "attached_vm_id": vmID}}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	delData := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"project_id":     projectID,
+		"name":           "v1",
+		"size_bytes":     1073741824,
+		"attached_vm_id": vmID,
+	})
+	delData.SetId(volumeID)
+	diags = res.DeleteContext(context.Background(), delData, detachRevertClient)
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "detach before delete failed") {
+		t.Fatalf("expected detach revert error, got %v", diags)
+	}
+}
+
+func TestAutoScaleGroupCreateDisabledCallsScale(t *testing.T) {
+	projectID := "00000000-0000-4000-8000-000000000850"
+	groupID := "00000000-0000-4000-8000-000000000851"
+	var mu sync.Mutex
+	scaleCalled := false
+	state := "enabled"
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		basePath := "/api/v1/projects/" + projectID + "/autoscale-groups"
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath:
+			writeJSON(w, http.StatusCreated, map[string]any{"autoscale_group": map[string]any{"id": groupID, "project_id": projectID, "name": "asg", "template_id": "t1", "offering_id": "o1", "state": state}})
+		case r.Method == http.MethodPost && r.URL.Path == basePath+"/"+groupID+"/scale":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["state"] == "disabled" {
+				scaleCalled = true
+				state = "disabled"
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"autoscale_group": map[string]any{"id": groupID, "project_id": projectID, "name": "asg", "template_id": "t1", "offering_id": "o1", "state": state}})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			writeJSON(w, http.StatusOK, map[string]any{"autoscale_groups": []any{map[string]any{"id": groupID, "project_id": projectID, "name": "asg", "template_id": "t1", "offering_id": "o1", "state": state}}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	res := resourceAutoScaleGroup()
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"project_id":  projectID,
+		"name":        "asg",
+		"template_id": "t1",
+		"offering_id": "o1",
+		"state":       "disabled",
+	})
+	if diags := res.CreateContext(context.Background(), d, client); diags.HasError() {
+		t.Fatalf("autoscale group create diagnostics: %v", diags)
+	}
+	if !scaleCalled || d.Get("state") != "disabled" {
+		t.Fatalf("expected /scale to disable new group: scaleCalled=%t state=%v", scaleCalled, d.Get("state"))
 	}
 }

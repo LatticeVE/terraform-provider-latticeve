@@ -3,12 +3,12 @@
 page_title: "latticeve_template Resource - latticeve"
 subcategory: ""
 description: |-
-  Registers a LatticeVE VM template and optionally uploads its raw image. Templates are create-only through the current API.
+  Registers a LatticeVE VM template, optionally uploads its raw image, and deletes unreferenced templates.
 ---
 
 # latticeve_template (Resource)
 
-Registers a LatticeVE VM template and optionally uploads its raw image. Templates are create-only through the current API.
+Registers a LatticeVE VM template, optionally uploads its raw image, and deletes unreferenced templates.
 
 ## Example Usage
 
@@ -55,13 +55,17 @@ resource "latticeve_template" "firecracker_k3s" {
 - `image_file` (String) Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller.
 - `project_id` (String) Project that owns a project-private template. Omit for a global template.
 - `source_sha256` (String) Optional SHA-256 checksum verified by the controller before a URL import becomes ready.
-- `source_url` (String) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file.
+- `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file.
 
 ### Read-Only
 
+- `cilium_version` (String) Pre-loaded Cilium CNI version embedded in an official K3s image template.
 - `created_at` (String) Creation timestamp.
 - `id` (String) LatticeVE resource UUID.
 - `import_error` (String) Bounded safe error for a failed URL import.
+- `k3s_version` (String) K3s version embedded in an official K3s image template.
+- `kernel_version` (String) Firecracker guest kernel version embedded in an official K3s image template.
+- `official_k3s` (Boolean) True for templates managed from the official LatticeVE K3s image catalog.
 - `raw_sha256` (String) Imported raw image SHA-256.
 - `raw_size_bytes` (Number) Imported raw image size.
 - `state` (String) Template state.
