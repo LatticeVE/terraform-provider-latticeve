@@ -1,0 +1,1 @@
+terraform import latticeve_smtp_settings.main smtp
