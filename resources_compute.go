@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -318,7 +319,11 @@ func resourceInstanceGroup() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(group["id"]))
+			id, err := requireResourceID(group, "instance group")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, group); err != nil {
 				return err
 			}
@@ -384,7 +389,11 @@ func resourceAffinityGroup() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(group["id"]))
+			id, err := requireResourceID(group, "affinity group")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, group); err != nil {
 				return err
 			}
@@ -437,7 +446,7 @@ func resourceAutoScaleGroup() *schema.Resource {
 		field(kindInt, "cooldown_seconds").optional().computed().forceNew().validateWith(validation.IntAtLeast(0)).desc("Autoscale cooldown in seconds."),
 		field(kindInt, "scale_up_cpu_percent").optional().computed().forceNew().validateWith(validation.IntBetween(0, 100)).desc("Scale-up CPU threshold."),
 		field(kindInt, "scale_down_cpu_percent").optional().computed().forceNew().validateWith(validation.IntBetween(0, 100)).desc("Scale-down CPU threshold."),
-		field(kindString, "state").optional().computed().skipCreate().desc("Group state: enabled or disabled."),
+		field(kindString, "state").optional().computed().skipCreate().validateWith(validation.StringInSlice([]string{"enabled", "disabled"}, false)).desc("Group state: enabled or disabled."),
 		field(kindInt, "current_members").computed().desc("Current member count."),
 		field(kindSetString, "vm_ids").computed().desc("Managed VM UUIDs."),
 		field(kindFloat, "last_avg_cpu_percent").computed().desc("Last average CPU percentage."),
@@ -447,10 +456,37 @@ func resourceAutoScaleGroup() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	return newResource(resourceConfig{
-		description:   "Manages a LatticeVE autoscale VM group.",
-		attrs:         attrs,
-		createPath:    pathTemplate("/api/v1/projects/{project_id}/autoscale-groups"),
-		createWrapper: "autoscale_group",
+		description: "Manages a LatticeVE autoscale VM group.",
+		attrs:       attrs,
+		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			desiredState := toString(d.Get("state"))
+			payload, err := buildPayload(d, attrs)
+			if err != nil {
+				return err
+			}
+			data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/autoscale-groups", d), payload, nil)
+			if err != nil {
+				return err
+			}
+			group, err := unwrapObject(data, "autoscale_group")
+			if err != nil {
+				return err
+			}
+			id, err := requireResourceID(group, "autoscale_group")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
+			if err := setAttrs(d, attrs, group); err != nil {
+				return err
+			}
+			if strings.EqualFold(desiredState, "disabled") {
+				if _, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/autoscale-groups/{id}/scale", d), map[string]any{"state": "disabled"}, nil); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		readPath:      pathTemplate("/api/v1/projects/{project_id}/autoscale-groups"),
 		readWrapper:   "autoscale_groups",
 		updatePath:    pathTemplate("/api/v1/projects/{project_id}/autoscale-groups/{id}/scale"),
@@ -494,7 +530,11 @@ func resourceISO() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(iso["id"]))
+			id, err := requireResourceID(iso, "ISO")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, iso); err != nil {
 				return err
 			}

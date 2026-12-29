@@ -281,13 +281,17 @@ func setAttrs(d *schema.ResourceData, attrs []attrSpec, item map[string]any) err
 		}
 	}
 	for _, a := range attrs {
-		if a.noSet || !a.compFlag || a.optFlag {
+		if a.noSet || !a.compFlag {
 			continue
 		}
 		if a.kind != kindListString && a.kind != kindSetString && a.kind != kindListObject && a.kind != kindSetObject {
 			continue
 		}
-		if _, ok := item[a.jsonField()]; ok {
+		raw, ok := item[a.jsonField()]
+		if a.optFlag && (!ok || raw != nil) {
+			continue
+		}
+		if !a.optFlag && ok && raw != nil {
 			continue
 		}
 		if err := d.Set(a.tf, []any{}); err != nil {
@@ -617,6 +621,12 @@ func makeCreate(cfg resourceConfig) schema.CreateContextFunc {
 		}
 		if cfg.createCustom != nil {
 			if err := cfg.createCustom(ctx, d, client); err != nil {
+				if prevID := d.Id(); prevID != "" && (cfg.readPath != nil || cfg.readCustom != nil) {
+					_ = makeRead(cfg)(ctx, d, meta)
+					if d.Id() == "" {
+						d.SetId(prevID)
+					}
+				}
 				return diag.FromErr(err)
 			}
 			if cfg.readPath != nil || cfg.readCustom != nil {
@@ -647,9 +657,9 @@ func makeCreate(cfg resourceConfig) schema.CreateContextFunc {
 		if err != nil {
 			return diag.FromErr(err)
 		}
-		id := toString(obj["id"])
-		if id == "" {
-			return diag.Errorf("LatticeVE API response did not include an id")
+		id, err := requireResourceID(obj, cfg.createWrapper)
+		if err != nil {
+			return diag.FromErr(err)
 		}
 		d.SetId(id)
 		if err := setAttrs(d, cfg.attrs, obj); err != nil {
@@ -732,6 +742,9 @@ func makeUpdate(cfg resourceConfig) schema.UpdateContextFunc {
 		client := meta.(*Client)
 		if cfg.updateCustom != nil {
 			if err := cfg.updateCustom(ctx, d, client); err != nil {
+				if cfg.readPath != nil || cfg.readCustom != nil {
+					_ = makeRead(cfg)(ctx, d, meta)
+				}
 				return diag.FromErr(err)
 			}
 			return makeRead(cfg)(ctx, d, meta)

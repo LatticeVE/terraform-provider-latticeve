@@ -43,7 +43,11 @@ func resourceVolume() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(volume["id"]))
+			id, err := requireResourceID(volume, "volume")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, volume); err != nil {
 				return err
 			}
@@ -59,10 +63,16 @@ func resourceVolume() *schema.Resource {
 				if err != nil {
 					return err
 				}
-				if obj, err := unwrapObject(attachData, "volume"); err == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(attachData, "volume")
+				if err != nil {
+					return fmt.Errorf("attach volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				if gotVM := toString(settled["attached_vm_id"]); gotVM != desiredVM {
+					return fmt.Errorf("volume %s attach failed: expected attached_vm_id=%q, settled state=%q attached_vm_id=%q", d.Id(), desiredVM, toString(settled["state"]), gotVM)
 				}
 			}
 			return nil
@@ -81,14 +91,22 @@ func resourceVolume() *schema.Resource {
 		},
 		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if d.HasChange("size_bytes") {
-				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/resize", d), map[string]any{"size_bytes": d.Get("size_bytes").(int)}, nil)
+				targetSize := d.Get("size_bytes").(int)
+				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/resize", d), map[string]any{"size_bytes": targetSize}, nil)
 				if err != nil {
 					return err
 				}
-				if obj, err := unwrapObject(data, "volume"); err == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(data, "volume")
+				if err != nil {
+					return fmt.Errorf("resize volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				gotSize, sizeErr := toInt64(settled["size_bytes"])
+				if sizeErr != nil || int(gotSize) < targetSize {
+					return fmt.Errorf("volume %s resize failed: expected size_bytes>=%d, settled state=%q size_bytes=%v", d.Id(), targetSize, toString(settled["state"]), settled["size_bytes"])
 				}
 			}
 			oldVMRaw, newVMRaw := d.GetChange("vm_id")
@@ -97,14 +115,21 @@ func resourceVolume() *schema.Resource {
 			oldDevice, newDevice := toString(oldDeviceRaw), toString(newDeviceRaw)
 			if oldVM != "" && (oldVM != newVM || oldDevice != newDevice) {
 				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/detach", d), nil, nil)
-				if err != nil && !isNotFound(err) {
-					return err
-				}
-				if err == nil {
-					if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-						if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-							return err
-						}
+				if err != nil {
+					if !isNotFound(err) {
+						return err
+					}
+				} else {
+					obj, err := unwrapObject(data, "volume")
+					if err != nil {
+						return fmt.Errorf("detach volume: %w", err)
+					}
+					settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+					if err != nil {
+						return err
+					}
+					if gotVM := toString(settled["attached_vm_id"]); gotVM != "" {
+						return fmt.Errorf("volume %s detach failed: settled state=%q still attached to VM %q", d.Id(), toString(settled["state"]), gotVM)
 					}
 				}
 			}
@@ -117,10 +142,16 @@ func resourceVolume() *schema.Resource {
 				if err != nil {
 					return err
 				}
-				if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-					if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-						return err
-					}
+				obj, err := unwrapObject(data, "volume")
+				if err != nil {
+					return fmt.Errorf("attach volume: %w", err)
+				}
+				settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+				if err != nil {
+					return err
+				}
+				if gotVM := toString(settled["attached_vm_id"]); gotVM != newVM {
+					return fmt.Errorf("volume %s attach failed: expected attached_vm_id=%q, settled state=%q attached_vm_id=%q", d.Id(), newVM, toString(settled["state"]), gotVM)
 				}
 			}
 			return nil
@@ -128,14 +159,21 @@ func resourceVolume() *schema.Resource {
 		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if attached := toString(d.Get("attached_vm_id")); attached != "" {
 				data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}/detach", d), nil, nil)
-				if err != nil && !isNotFound(err) {
-					return err
-				}
-				if err == nil {
-					if obj, unwrapErr := unwrapObject(data, "volume"); unwrapErr == nil {
-						if _, err := waitVolumeIfTransitional(ctx, client, d, obj); err != nil {
-							return err
-						}
+				if err != nil {
+					if !isNotFound(err) {
+						return err
+					}
+				} else {
+					obj, err := unwrapObject(data, "volume")
+					if err != nil {
+						return fmt.Errorf("detach volume: %w", err)
+					}
+					settled, err := waitVolumeIfTransitional(ctx, client, d, obj)
+					if err != nil {
+						return err
+					}
+					if gotVM := toString(settled["attached_vm_id"]); gotVM != "" {
+						return fmt.Errorf("volume %s detach before delete failed: settled state=%q still attached to VM %q", d.Id(), toString(settled["state"]), gotVM)
 					}
 				}
 			}

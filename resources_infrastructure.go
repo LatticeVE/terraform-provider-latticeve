@@ -211,7 +211,11 @@ func resourceProviderNetwork() *schema.Resource {
 			if err != nil {
 				return err
 			}
-			d.SetId(toString(network["id"]))
+			id, err := requireResourceID(network, "provider network")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
 			if err := setAttrs(d, attrs, network); err != nil {
 				return err
 			}
@@ -235,54 +239,100 @@ func resourceProviderNetwork() *schema.Resource {
 
 const maxTemplateImageBytes int64 = 32 << 30
 
-func validateTemplateImageFileInDir(imageFile, root string, maxBytes int64) (string, os.FileInfo, error) {
+func pathWithinRoot(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
+}
+
+// openTemplateImageFileInDir resolves and opens imageFile once, validates the
+// opened descriptor, and re-checks that the path still resolves inside root to
+// the same inode so a concurrent path swap cannot redirect the upload.
+func openTemplateImageFileInDir(imageFile, root string, maxBytes int64) (*os.File, os.FileInfo, string, error) {
 	if strings.TrimSpace(imageFile) == "" {
-		return "", nil, fmt.Errorf("image_file is empty")
+		return nil, nil, "", fmt.Errorf("image_file is empty")
 	}
-	absPath, err := filepath.Abs(imageFile)
+	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve image_file path: %w", err)
+		return nil, nil, "", fmt.Errorf("resolve provider working directory: %w", err)
 	}
-	resolvedRoot, err := filepath.EvalSymlinks(root)
+	resolvedRoot, err := filepath.EvalSymlinks(absRoot)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve provider working directory: %w", err)
+		return nil, nil, "", fmt.Errorf("resolve provider working directory: %w", err)
+	}
+	candidate := imageFile
+	if !filepath.IsAbs(candidate) {
+		candidate = filepath.Join(absRoot, candidate)
+	}
+	absPath, err := filepath.Abs(candidate)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("resolve image_file path: %w", err)
 	}
 	resolvedPath, err := filepath.EvalSymlinks(absPath)
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve image_file path: %w", err)
+		return nil, nil, "", fmt.Errorf("resolve image_file path: %w", err)
 	}
-	rel, err := filepath.Rel(resolvedRoot, resolvedPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
-		return "", nil, fmt.Errorf("image_file must be inside the provider working directory")
+	if !pathWithinRoot(resolvedRoot, resolvedPath) {
+		return nil, nil, "", fmt.Errorf("image_file must be inside the provider working directory")
 	}
-	info, err := os.Stat(resolvedPath)
+	file, err := openImageFileNoFollow(resolvedPath)
 	if err != nil {
-		return "", nil, fmt.Errorf("stat image_file: %w", err)
+		return nil, nil, "", fmt.Errorf("open image_file: %w", err)
+	}
+	fail := func(err error) (*os.File, os.FileInfo, string, error) {
+		_ = file.Close()
+		return nil, nil, "", err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return fail(fmt.Errorf("stat image_file: %w", err))
 	}
 	if !info.Mode().IsRegular() {
-		return "", nil, fmt.Errorf("image_file must be a regular file")
+		return fail(fmt.Errorf("image_file must be a regular file"))
 	}
 	if info.Size() <= 0 {
-		return "", nil, fmt.Errorf("image_file must not be empty")
+		return fail(fmt.Errorf("image_file must not be empty"))
 	}
 	if maxBytes > 0 && info.Size() > maxBytes {
-		return "", nil, fmt.Errorf("image_file exceeds maximum upload size of %d bytes", maxBytes)
+		return fail(fmt.Errorf("image_file exceeds maximum upload size of %d bytes", maxBytes))
 	}
+	currentPath, err := filepath.EvalSymlinks(resolvedPath)
+	if err != nil {
+		return fail(fmt.Errorf("revalidate image_file path: %w", err))
+	}
+	if !pathWithinRoot(resolvedRoot, currentPath) {
+		return fail(fmt.Errorf("image_file must be inside the provider working directory"))
+	}
+	currentInfo, err := os.Stat(currentPath)
+	if err != nil {
+		return fail(fmt.Errorf("stat image_file: %w", err))
+	}
+	if !os.SameFile(info, currentInfo) {
+		return fail(fmt.Errorf("image_file changed while it was being validated"))
+	}
+	return file, info, resolvedPath, nil
+}
+
+func validateTemplateImageFileInDir(imageFile, root string, maxBytes int64) (string, os.FileInfo, error) {
+	file, info, resolvedPath, err := openTemplateImageFileInDir(imageFile, root, maxBytes)
+	if err != nil {
+		return "", nil, err
+	}
+	_ = file.Close()
 	return resolvedPath, info, nil
 }
 
-func validateTemplateImageFile(imageFile string) (string, os.FileInfo, error) {
+func openTemplateImageFile(imageFile string) (*os.File, os.FileInfo, string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", nil, fmt.Errorf("resolve provider working directory: %w", err)
+		return nil, nil, "", fmt.Errorf("resolve provider working directory: %w", err)
 	}
-	return validateTemplateImageFileInDir(imageFile, cwd, maxTemplateImageBytes)
+	return openTemplateImageFileInDir(imageFile, cwd, maxTemplateImageBytes)
 }
 
 func resourceTemplate() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
-		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private template. Omit for a global template."),
+		field(kindString, "project_id").optional().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project that owns a project-private template. Omit for a global template."),
 		field(kindString, "name").required().forceNew().desc("Template name."),
 		field(kindString, "image_ref").required().forceNew().validateWith(validateText(2048, true)).desc("Image reference."),
 		field(kindString, "os_type").required().forceNew().validateWith(validateText(128, true)).desc("Operating system type."),
@@ -290,7 +340,7 @@ func resourceTemplate() *schema.Resource {
 		field(kindInt, "minimum_cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs."),
 		field(kindInt, "minimum_memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
-		field(kindString, "source_url").optional().forceNew().validateWith(validateTemplateSourceURL).desc("Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file."),
+		field(kindString, "source_url").optional().forceNew().sensitive().validateWith(validateTemplateSourceURL).desc("Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file."),
 		field(kindString, "source_sha256").optional().forceNew().validateWith(validateSHA256Hex).desc("Optional SHA-256 checksum verified by the controller before a URL import becomes ready."),
 		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
 		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
@@ -304,66 +354,74 @@ func resourceTemplate() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	return newResource(resourceConfig{
-		description:   "Registers a LatticeVE VM template and optionally uploads its raw image. Templates are create-only through the current API.",
-		attrs:         attrs,
-		createPath:    projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
-		createWrapper: "template",
-		preCreate: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+		description: "Registers a LatticeVE VM template, optionally uploads its raw image, and deletes unreferenced templates.",
+		attrs:       attrs,
+		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			imageFile := toString(d.Get("image_file"))
 			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))
 			if imageFile != "" && sourceURL != "" {
 				return fmt.Errorf("image_file and source_url are mutually exclusive")
 			}
-			if imageFile == "" {
-				return nil
+			projectID := toString(d.Get("project_id"))
+			if projectID != "" && !validUUID(projectID) {
+				return fmt.Errorf("project_id must be a UUID")
 			}
-			_, _, err := validateTemplateImageFile(imageFile)
-			return err
-		},
-		postCreate: func(ctx context.Context, d *schema.ResourceData, client *Client, data, payload map[string]any) error {
-			imageFile := toString(d.Get("image_file"))
-			if imageFile == "" {
-				if strings.TrimSpace(toString(d.Get("source_url"))) != "" {
-					_, err := waitForTemplateReady(ctx, client, d)
+			var image *os.File
+			var imageInfo os.FileInfo
+			if imageFile != "" {
+				file, info, _, err := openTemplateImageFile(imageFile)
+				if err != nil {
 					return err
 				}
-				return nil
+				defer file.Close()
+				image, imageInfo = file, info
 			}
-			resolvedPath, info, err := validateTemplateImageFile(imageFile)
+			payload, err := buildPayload(d, attrs)
 			if err != nil {
 				return err
 			}
-			file, err := os.Open(resolvedPath)
+			data, err := client.Post(ctx, projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates")(d), payload, nil)
 			if err != nil {
-				return fmt.Errorf("open template image_file: %w", err)
+				return err
 			}
-			defer file.Close()
-			if !validUUID(d.Id()) {
-				return fmt.Errorf("template ID returned by controller is not a UUID")
+			template, err := unwrapObject(data, "template")
+			if err != nil {
+				return err
 			}
-			importPath := resolvePath("/api/v1/templates/{id}/import", d)
-			if projectID := toString(d.Get("project_id")); projectID != "" {
-				if !validUUID(projectID) {
-					return fmt.Errorf("project_id must be a UUID")
+			id, err := requireResourceID(template, "template")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
+			if err := setAttrs(d, attrs, template); err != nil {
+				return err
+			}
+			if image != nil {
+				importPath := resolvePath("/api/v1/templates/{id}/import", d)
+				if projectID != "" {
+					importPath = resolvePath("/api/v1/projects/{project_id}/templates/{id}/import", d)
 				}
-				importPath = resolvePath("/api/v1/projects/{project_id}/templates/{id}/import", d)
-			}
-			result, err := client.Upload(ctx, importPath, file, info.Size())
-			if err != nil {
-				return err
-			}
-			for _, name := range []string{"raw_size_bytes", "raw_sha256", "state"} {
-				if value, ok := result[name]; ok {
-					if err := setOneAttr(d, attrs, name, value); err != nil {
-						return err
+				result, err := client.Upload(ctx, importPath, image, imageInfo.Size())
+				if err != nil {
+					return fmt.Errorf("template %s was created but image upload failed; the template remains in the controller: %w", id, err)
+				}
+				for _, name := range []string{"raw_size_bytes", "raw_sha256", "state"} {
+					if value, ok := result[name]; ok {
+						if err := setOneAttr(d, attrs, name, value); err != nil {
+							return fmt.Errorf("template %s was created but upload response could not be recorded: %w", id, err)
+						}
 					}
+				}
+			} else if sourceURL != "" {
+				if _, err := waitForTemplateReady(ctx, client, d); err != nil {
+					return fmt.Errorf("template %s was created but URL import failed; the template remains in the controller: %w", id, err)
 				}
 			}
 			return nil
 		},
 		readPath:    projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
 		readWrapper: "templates",
-		deleteNoop:  true,
+		deletePath:  projectOrGlobalPath("/api/v1/templates/{id}", "/api/v1/projects/{project_id}/templates/{id}"),
 		importCustom: func(ctx context.Context, d *schema.ResourceData, meta any) ([]*schema.ResourceData, error) {
 			parts := strings.Split(d.Id(), "/")
 			switch len(parts) {
