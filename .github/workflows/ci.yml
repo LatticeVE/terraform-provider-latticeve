@@ -34,7 +34,10 @@ jobs:
         run: go mod verify
 
       - name: Check Terraform examples
-        run: tofu fmt -check examples/basic examples/k3s
+        run: tofu fmt -check -recursive examples
+
+      - name: Validate provider documentation
+        run: make docs-validate
 
       - name: Test
         run: go test -v ./...
