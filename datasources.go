@@ -184,14 +184,36 @@ func dataSourceProviderNetworks() *schema.Resource {
 func dataSourceTemplates() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
 		description: "Lists LatticeVE VM templates.",
-		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global templates.")},
-		path:        projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
-		wrapper:     "templates",
+		parents: []attrSpec{
+			field(kindString, "project_id").optional().desc("Project UUID; omit for global templates."),
+			field(kindBool, "official_k3s_only").optional().desc("When true, return only templates from the official LatticeVE K3s image catalog."),
+			field(kindString, "k3s_version").optional().desc("Filter official K3s templates by exact k3s_version."),
+			field(kindString, "format").optional().desc("Filter templates by format (raw or firecracker_ext4)."),
+		},
+		path:    projectOrGlobalPath("/api/v1/templates", "/api/v1/projects/{project_id}/templates"),
+		wrapper: "templates",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "image_ref"),
 			field(kindString, "os_type"), field(kindString, "format"), field(kindInt, "minimum_cpus"),
 			field(kindInt, "minimum_memory_bytes"), field(kindInt, "raw_size_bytes"), field(kindString, "raw_sha256"),
-			field(kindString, "import_error"), field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+			field(kindString, "import_error"), field(kindBool, "official_k3s"), field(kindString, "k3s_version"),
+			field(kindString, "kernel_version"), field(kindString, "cilium_version"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			if d.Get("official_k3s_only").(bool) {
+				official, _ := item["official_k3s"].(bool)
+				if !official {
+					return false
+				}
+			}
+			if v := toString(d.Get("k3s_version")); v != "" && toString(item["k3s_version"]) != v {
+				return false
+			}
+			if f := toString(d.Get("format")); f != "" && toString(item["format"]) != f {
+				return false
+			}
+			return true
 		},
 	})
 }
@@ -412,15 +434,53 @@ func dataSourceFloatingIPs() *schema.Resource {
 func dataSourceLoadBalancers() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
 		description: "Lists LatticeVE load balancers.",
-		parents:     []attrSpec{field(kindString, "project_id").required().desc("Project UUID.")},
-		path:        pathTemplate("/api/v1/projects/{project_id}/load-balancers"),
-		wrapper:     "load_balancers",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "k3s_cluster_id").optional().desc("Filter load balancers synced for a K3s cluster UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/load-balancers"),
+		wrapper: "load_balancers",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "vpc_id"),
+			field(kindString, "network_id"), field(kindString, "k3s_cluster_id"), field(kindString, "k3s_service_namespace"),
+			field(kindString, "k3s_service_name"), field(kindString, "k3s_port_name"),
 			field(kindString, "name"), field(kindString, "vip"), field(kindString, "protocol"), field(kindInt, "vip_port"),
 			field(kindListObject, "backends").elem(field(kindString, "ip"), field(kindInt, "port")),
-			field(kindString, "state"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
+			field(kindString, "state"), field(kindString, "ovn_error"), field(kindInt, "desired_generation"), field(kindInt, "observed_generation"),
 			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			clusterID := toString(d.Get("k3s_cluster_id"))
+			return clusterID == "" || toString(item["k3s_cluster_id"]) == clusterID
+		},
+	})
+}
+
+func dataSourcePorts() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE OVN ports in a project network, including dual-stack IPv4 and IPv6 addresses.",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "network_id").required().desc("Network UUID."),
+			field(kindString, "owner_type").optional().desc("Filter by owner type (vm, k3s_node, load_balancer)."),
+			field(kindString, "owner_id").optional().desc("Filter by owner UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/networks/{network_id}/ports"),
+		wrapper: "ports",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "network_id"),
+			field(kindString, "owner_type"), field(kindString, "owner_id"), field(kindString, "mac_address"),
+			field(kindListString, "ip_addresses"), field(kindString, "floating_ip"), field(kindString, "state"),
+			field(kindInt, "desired_generation"), field(kindString, "created_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			if ot := toString(d.Get("owner_type")); ot != "" && toString(item["owner_type"]) != ot {
+				return false
+			}
+			if oid := toString(d.Get("owner_id")); oid != "" && toString(item["owner_id"]) != oid {
+				return false
+			}
+			return true
 		},
 	})
 }
@@ -507,6 +567,49 @@ func dataSourceOIDCProviders() *schema.Resource {
 			field(kindString, "issuer"), field(kindString, "client_id"), field(kindBool, "has_client_secret"),
 			field(kindString, "redirect_url"), field(kindString, "auth_url"), field(kindString, "token_url"),
 			field(kindString, "jwks_url"), field(kindListString, "scopes"), field(kindBool, "enabled"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceSnapshotPolicies() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE scheduled snapshot retention policies in a project.",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "target_type").optional().desc("Filter by target type (vm or volume)."),
+			field(kindString, "target_id").optional().desc("Filter by target VM or volume UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies"),
+		wrapper: "policies",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "target_type"),
+			field(kindString, "target_id"), field(kindInt, "interval_minutes"), field(kindInt, "retention_count"),
+			field(kindInt, "retention_days"), field(kindBool, "quiesce"), field(kindBool, "enabled"),
+			field(kindString, "last_run_at"), field(kindString, "next_run_at"), field(kindString, "last_error"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			if tt := toString(d.Get("target_type")); tt != "" && toString(item["target_type"]) != tt {
+				return false
+			}
+			if tid := toString(d.Get("target_id")); tid != "" && toString(item["target_id"]) != tid {
+				return false
+			}
+			return true
+		},
+	})
+}
+
+func dataSourceAlertWebhooks() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists cluster-wide LatticeVE alert webhooks.",
+		path:        pathTemplate("/api/v1/cluster/alert-webhooks"),
+		wrapper:     "webhooks",
+		items: []attrSpec{
+			idAttr(), field(kindString, "name"), field(kindString, "url"), field(kindBool, "has_secret"),
+			field(kindString, "min_severity"), field(kindListString, "categories"), field(kindBool, "enabled"),
+			field(kindInt, "last_status_code"), field(kindString, "last_error"), field(kindString, "last_delivered_at"),
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})

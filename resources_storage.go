@@ -160,6 +160,7 @@ func resourceVolumeSnapshot() *schema.Resource {
 		field(kindString, "host_id").computed().desc("Host storing the snapshot artifact."),
 		field(kindString, "storage_pool_id").computed().desc("Storage pool storing the snapshot artifact."),
 		field(kindString, "error").computed().desc("Last snapshot operation error."),
+		field(kindString, "policy_id").computed().desc("Snapshot policy UUID if created by a scheduled policy."),
 		field(kindString, "state").computed().desc("Snapshot state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
@@ -226,6 +227,7 @@ func resourceVMSnapshot() *schema.Resource {
 			field(kindString, "storage_pool_id").computed(),
 		).desc("Root and data disks captured by the VM snapshot."),
 		field(kindString, "error").computed().desc("Last snapshot operation error."),
+		field(kindString, "policy_id").computed().desc("Snapshot policy UUID if created by a scheduled policy."),
 		field(kindString, "state").computed().desc("Snapshot state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
@@ -269,4 +271,38 @@ func waitVMSnapshotState(ctx context.Context, client *Client, d *schema.Resource
 		return obj, nil
 	}
 	return waitForSnapshotReady(ctx, client, resolvePath("/api/v1/projects/{project_id}/vm-snapshots", d), "snapshots", d.Id(), true)
+}
+
+func resourceSnapshotPolicy() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").required().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project owning the snapshot policy."),
+		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Snapshot policy name."),
+		field(kindString, "target_type").required().forceNew().validateWith(validation.StringInSlice([]string{"vm", "volume"}, false)).desc("Target resource type: vm or volume."),
+		field(kindString, "target_id").required().forceNew().validateWith(validateUUIDString).desc("Target VM or volume UUID."),
+		field(kindInt, "interval_minutes").required().validateWith(validation.IntBetween(15, 43200)).desc("Snapshot interval in minutes (15-43200)."),
+		field(kindInt, "retention_count").required().validateWith(validation.IntBetween(1, 100)).desc("Maximum number of policy-created snapshots to retain (1-100)."),
+		field(kindInt, "retention_days").optional().defaultVal(0).validateWith(validation.IntBetween(0, 3650)).desc("Optional maximum snapshot age in days (0-3650; 0 disables age pruning)."),
+		field(kindBool, "quiesce").optional().defaultVal(false).desc("Freeze guest filesystems on KVM while copying VM disks."),
+		field(kindBool, "enabled").optional().computed().desc("Whether the snapshot policy is enabled."),
+		field(kindString, "last_run_at").computed().desc("Timestamp of the last scheduled run."),
+		field(kindString, "next_run_at").computed().desc("Timestamp of the next scheduled run."),
+		field(kindString, "last_error").computed().desc("Last policy execution error, if any."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE scheduled snapshot retention policy for a VM or volume.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies"),
+		createWrapper: "policy",
+		readPath:      pathTemplate("/api/v1/projects/{project_id}/snapshot-policies"),
+		readWrapper:   "policies",
+		updatePath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies/{id}"),
+		updateMethod:  "PATCH",
+		updateFields:  []string{"name", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled"},
+		updateWrapper: "policy",
+		deletePath:    pathTemplate("/api/v1/projects/{project_id}/snapshot-policies/{id}"),
+		importFields:  []string{"project_id"},
+	})
 }
