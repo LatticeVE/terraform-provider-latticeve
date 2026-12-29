@@ -1,0 +1,51 @@
+---
+page_title: "Provider: LatticeVE"
+description: |-
+  Terraform provider for the LatticeVE /api/v1 control plane.
+---
+
+# LatticeVE Provider
+
+The LatticeVE provider manages infrastructure and tenancy resources through the LatticeVE `/api/v1` HTTP API. It authenticates with a bearer API key (`lve_ak_...`) or OAuth2 bearer token.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Security & State Notes
+
+- Non-loopback `http://` endpoints are rejected by default. The provider rejects endpoints with userinfo, query strings, or fragments, and does not follow HTTP redirects, so bearer credentials are not forwarded or downgraded.
+- Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_smtp_settings.password`, and `latticeve_oidc_provider.client_secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
+- Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_vpn_tunnel.pre_shared_key`) are stored in Terraform state; use encrypted remote state and restrict access to it.
+
+## Create-only Resources
+
+The current LatticeVE API has no DELETE endpoints for these resources. Terraform destroy removes them from state and emits a warning; the controller object remains:
+
+- `latticeve_account`
+- `latticeve_project`
+- `latticeve_zone`
+- `latticeve_host`
+- `latticeve_storage_pool`
+- `latticeve_provider_network` (state can be changed through the `/state` endpoint)
+- `latticeve_template`
+- `latticeve_vm_offering`
+- `latticeve_network_offering`
+
+## Import
+
+Resources with parent IDs support Terraform import using `<parent-id>/<resource-id>` (or `<project-id>/<vpc-id>/<route-id>` for `latticeve_vpc_route`, `<project-id>/<security-group-id>/<rule-id>` for `latticeve_security_group_rule`). Templates and offerings accept `<resource-id>` for global resources or `<project-id>/<resource-id>` for project-private resources.
+
+## Limitations
+
+- Create-only resources listed above cannot be deleted through Terraform.
+- `latticeve_smtp_settings` is a singleton with no DELETE endpoint; Terraform destroy removes it from state and leaves the controller settings unchanged. It requires a system-admin API key.
+- Template URL imports, volume transitions, and snapshot create/delete operations are polled until completion; other asynchronous API jobs still require a subsequent read to observe state.
+- Firecracker k3s clusters do not support SSH keys. Setting `ssh_authorized_keys` or `ssh_key_ids` with `runtime = "firecracker"` is rejected at plan time.
+- `latticeve_volume` exposes `source_snapshot_id` for cloning ready volume snapshots. `latticeve_volume_snapshot` and `latticeve_vm_snapshot` manage real host-side snapshots; VM snapshot memory capture (`include_memory = true`) is rejected by the controller and `quiesce = true` is supported on KVM.
+- `latticeve_template` accepts `source_url` (public HTTPS, including presigned query strings) and optional `source_sha256` for asynchronous controller-side imports, or `image_file` for a direct upload. `image_file` must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB. Symlinks escaping that directory, devices, FIFOs, and directories are rejected.
+- Transient API failures (`408`, `429`, `500`, `502`, `503`, `504`, and transient network errors) are retried up to three times with bounded exponential backoff for idempotent requests and requests with an `Idempotency-Key`; `Retry-After` is honored up to 30 seconds.
+- API error bodies are capped at 64 KiB, parsed as Problem Details, and sanitized; raw non-JSON error bodies are not echoed in diagnostics.
+- Inputs such as URLs, CIDRs, IP addresses, ports, priorities, ASN/hold times, sizes, device names, and absolute storage paths are validated at plan time. OIDC endpoints require HTTPS, URLs fetched by the controller reject metadata, link-local, and loopback targets, and plaintext HTTP ISO URLs produce a warning.
