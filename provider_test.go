@@ -65,6 +65,9 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 	if _, ok := p.ResourcesMap["latticeve_template"].Schema["source_url"]; !ok {
 		t.Error("latticeve_template should expose source_url")
 	}
+	if !p.ResourcesMap["latticeve_template"].Schema["source_url"].Sensitive {
+		t.Error("latticeve_template.source_url must be sensitive to hide presigned signatures")
+	}
 	if _, ok := p.ResourcesMap["latticeve_template"].Schema["source_sha256"]; !ok {
 		t.Error("latticeve_template should expose source_sha256")
 	}

@@ -151,6 +151,17 @@ func validUUID(value string) bool {
 	return true
 }
 
+func requireResourceID(obj map[string]any, resource string) (string, error) {
+	id := toString(obj["id"])
+	if id == "" {
+		return "", fmt.Errorf("LatticeVE API response for %s did not include an id", resource)
+	}
+	if !validUUID(id) {
+		return "", fmt.Errorf("LatticeVE API returned invalid %s id %q", resource, id)
+	}
+	return id, nil
+}
+
 func escapePathSegment(value string) string {
 	// PathEscape leaves "." and ".." intact. Encode dots as well so a dynamic
 	// value cannot become a traversal segment when a server normalizes paths.

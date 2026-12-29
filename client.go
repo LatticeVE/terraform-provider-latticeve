@@ -133,10 +133,9 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		tlsConfig.RootCAs = pool
 	}
 
-	transport := &http.Transport{
-		Proxy:           http.ProxyFromEnvironment,
-		TLSClientConfig: tlsConfig,
-	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = http.ProxyFromEnvironment
+	transport.TLSClientConfig = tlsConfig
 	if cfg.ProviderVersion == "" {
 		cfg.ProviderVersion = "dev"
 	}
