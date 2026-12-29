@@ -1,0 +1,31 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Scaling and upgrades are sent to `POST /api/v1/projects/{project_id}/k3s-clusters/{id}/scale`.
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Firecracker SSH
+
+Firecracker microVMs do not use SSH access. When `runtime = "firecracker"`, setting `ssh_authorized_keys` or `ssh_key_ids` fails validation at plan time. If `runtime` is omitted, the controller derives it from the template format, so ensure the selected template is compatible with the SSH configuration.
+
+{{- if .HasImport }}
+
+## Import
+
+Import is supported using the following syntax:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}

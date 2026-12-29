@@ -1,0 +1,35 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Creation is asynchronous: the provider waits until the snapshot reaches `ready` (or fails with the controller's bounded `error`). Deletion waits until the snapshot is no longer listed.
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Notes
+
+- Running VMs are paused while artifacts are copied; KVM VMs are resumed automatically.
+- Memory capture (`include_memory = true`) is unsupported by the controller and rejected.
+- `quiesce = true` freezes guest filesystems on KVM and is rejected for Firecracker.
+- Reverting through the API requires the currently attached data volume set to match the snapshot. Running KVM VMs are stopped and restarted after restore; Firecracker VMs must be stopped.
+- Snapshot artifacts live on the storage pool and consume project storage quota.
+
+{{- if .HasImport }}
+
+## Import
+
+Import is supported using the following syntax:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}

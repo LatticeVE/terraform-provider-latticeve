@@ -1,0 +1,33 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.ProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+{{ .Description | trimspace }}
+
+Creation is asynchronous: the provider polls until the snapshot reaches `ready` and fails with the controller's bounded error if it enters `error`. Deleting waits until the snapshot is no longer listed.
+
+## Example Usage
+
+{{ tffile .ExampleFile }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Notes
+
+- Running VMs are paused while the artifact is copied; no guest memory is captured.
+- Clones (`latticeve_volume.source_snapshot_id`) must use the same zone and storage pool as the snapshot.
+- Snapshot artifacts live on the storage pool and consume project storage quota.
+
+{{- if .HasImport }}
+
+## Import
+
+Import is supported using the following syntax:
+
+{{ codefile "shell" .ImportFile }}
+{{- end }}
