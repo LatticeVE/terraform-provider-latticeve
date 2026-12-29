@@ -25,7 +25,8 @@ resource "latticeve_k3s_cluster" "demo" {
   upgrade_channel      = "patch"
 }
 
-# Firecracker microVM k3s cluster (no SSH keys)
+# Firecracker microVM k3s cluster using the official K3s image catalog
+# (template_id is omitted and auto-resolved from k3s_version)
 resource "latticeve_k3s_cluster" "firecracker" {
   project_id                = latticeve_project.example.id
   name                      = "fc-k3s"
@@ -34,7 +35,6 @@ resource "latticeve_k3s_cluster" "firecracker" {
   runtime                   = "firecracker"
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
-  template_id               = latticeve_template.firecracker_k3s.id
   control_plane_offering_id = latticeve_vm_offering.small.id
   worker_offering_id        = latticeve_vm_offering.small.id
   control_plane_count       = 1

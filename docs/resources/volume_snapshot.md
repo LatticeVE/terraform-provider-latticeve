@@ -49,6 +49,7 @@ resource "latticeve_volume" "restored" {
 - `format` (String) Snapshot artifact format.
 - `host_id` (String) Host storing the snapshot artifact.
 - `id` (String) LatticeVE resource UUID.
+- `policy_id` (String) Snapshot policy UUID if created by a scheduled policy.
 - `size_bytes` (Number) Snapshot size in bytes.
 - `state` (String) Snapshot state.
 - `storage_pool_id` (String) Storage pool storing the snapshot artifact.

@@ -59,6 +59,8 @@ resource "latticeve_vm" "web" {
 - `id` (String) LatticeVE resource UUID.
 - `ip_addresses` (List of String) VM IP addresses.
 - `job_id` (String) Create job UUID.
+- `k3s_cluster_id` (String) Owning K3s cluster UUID if this VM is a managed K3s node.
+- `k3s_cluster_name` (String) Owning K3s cluster name if this VM is a managed K3s node.
 - `memory_bytes` (Number) Memory in bytes.
 - `memory_used_bytes` (Number) Latest memory usage in bytes.
 - `observed_generation` (Number) Observed state generation.

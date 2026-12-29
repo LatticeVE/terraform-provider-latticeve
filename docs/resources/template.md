@@ -59,9 +59,13 @@ resource "latticeve_template" "firecracker_k3s" {
 
 ### Read-Only
 
+- `cilium_version` (String) Pre-loaded Cilium CNI version embedded in an official K3s image template.
 - `created_at` (String) Creation timestamp.
 - `id` (String) LatticeVE resource UUID.
 - `import_error` (String) Bounded safe error for a failed URL import.
+- `k3s_version` (String) K3s version embedded in an official K3s image template.
+- `kernel_version` (String) Firecracker guest kernel version embedded in an official K3s image template.
+- `official_k3s` (Boolean) True for templates managed from the official LatticeVE K3s image catalog.
 - `raw_sha256` (String) Imported raw image SHA-256.
 - `raw_size_bytes` (Number) Imported raw image size.
 - `state` (String) Template state.

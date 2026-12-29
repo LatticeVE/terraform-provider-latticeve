@@ -51,7 +51,13 @@ resource "latticeve_load_balancer" "web" {
 - `created_at` (String) Creation timestamp.
 - `desired_generation` (Number) Desired state generation.
 - `id` (String) LatticeVE resource UUID.
+- `k3s_cluster_id` (String) Owning K3s cluster UUID when synced from a Kubernetes LoadBalancer Service.
+- `k3s_port_name` (String) Kubernetes Service port name when synced from a K3s cluster.
+- `k3s_service_name` (String) Kubernetes Service name when synced from a K3s cluster.
+- `k3s_service_namespace` (String) Kubernetes Service namespace when synced from a K3s cluster.
+- `network_id` (String) Project network UUID for standalone or K3s-synced load balancers.
 - `observed_generation` (Number) Observed state generation.
+- `ovn_error` (String) Last OVN reconciliation error, if any.
 - `state` (String) Load balancer state.
 - `updated_at` (String) Update timestamp.
 - `zone_id` (String) Zone UUID.

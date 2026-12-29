@@ -6,5 +6,7 @@ resource "latticeve_network" "app" {
   name                         = "app-subnet"
   ipv4_cidr                    = "10.20.1.0/24"
   ipv4_gateway                 = "10.20.1.1"
+  ipv6_prefix                  = "fd00:20:1::/64"
+  ipv6_gateway                 = "fd00:20:1::1"
   external_provider_network_id = latticeve_provider_network.example.id
 }

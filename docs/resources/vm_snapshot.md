@@ -45,6 +45,7 @@ resource "latticeve_vm_snapshot" "before_upgrade" {
 - `error` (String) Last snapshot operation error.
 - `host_id` (String) Host storing the snapshot artifacts.
 - `id` (String) LatticeVE resource UUID.
+- `policy_id` (String) Snapshot policy UUID if created by a scheduled policy.
 - `size_bytes` (Number) Total snapshot size in bytes.
 - `state` (String) Snapshot state.
 
