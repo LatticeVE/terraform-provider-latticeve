@@ -33,19 +33,23 @@ func resourceProject() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
 		field(kindString, "account_id").required().forceNew().skipCreate().desc("Account that owns the project."),
-		field(kindString, "name").required().forceNew().desc("Project name."),
+		field(kindString, "name").required().desc("Project name."),
 		field(kindMapInt, "quotas").optional().forceNew().validateWith(validateQuotaMap).desc("Optional hard limits keyed by instances, vcpus, memory_bytes, storage_bytes, or public_ipv4."),
 		field(kindString, "state").computed().desc("Project state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
 	return newResource(resourceConfig{
-		description:   "Manages a LatticeVE project. Projects are create-only through the current API.",
+		description:   "Manages a LatticeVE project.",
 		attrs:         attrs,
 		createPath:    pathTemplate("/api/v1/accounts/{account_id}/projects"),
 		createWrapper: "project",
 		readPath:      pathTemplate("/api/v1/projects"),
 		readWrapper:   "projects",
-		deleteNoop:    true,
+		updatePath:    pathTemplate("/api/v1/projects/{id}"),
+		updateMethod:  "PATCH",
+		updateWrapper: "project",
+		updateFields:  []string{"name"},
+		deletePath:    pathTemplate("/api/v1/projects/{id}"),
 		importFields:  []string{"account_id"},
 	})
 }
@@ -53,19 +57,34 @@ func resourceProject() *schema.Resource {
 func resourceZone() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
-		field(kindString, "name").required().forceNew().desc("Zone name."),
-		field(kindString, "description").optional().forceNew().desc("Zone description."),
+		field(kindString, "name").required().desc("Zone name."),
+		field(kindString, "description").optional().desc("Zone description."),
 		field(kindString, "state").computed().desc("Zone state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
 	return newResource(resourceConfig{
-		description:   "Manages a LatticeVE zone. Zones are create-only through the current API.",
+		description:   "Manages a LatticeVE zone.",
 		attrs:         attrs,
 		createPath:    pathTemplate("/api/v1/zones"),
 		createWrapper: "zone",
 		readPath:      pathTemplate("/api/v1/zones"),
 		readWrapper:   "zones",
-		deleteNoop:    true,
+		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			payload := map[string]any{
+				"name":        d.Get("name").(string),
+				"description": d.Get("description").(string),
+			}
+			data, err := client.Send(ctx, "PATCH", resolvePath("/api/v1/zones/{id}", d), payload)
+			if err != nil {
+				return err
+			}
+			obj, err := unwrapObject(data, "zone")
+			if err != nil {
+				return err
+			}
+			return setAttrs(d, attrs, obj)
+		},
+		deletePath: pathTemplate("/api/v1/zones/{id}"),
 	})
 }
 

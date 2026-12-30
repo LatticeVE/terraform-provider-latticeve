@@ -483,3 +483,91 @@ func TestDataSourceVMsK3sClusterOwnership(t *testing.T) {
 		t.Fatalf("unexpected filtered items: %#v", filteredItems)
 	}
 }
+
+func TestProjectZoneVPCMutableSchemas(t *testing.T) {
+	project := resourceProject()
+	if project.Schema["name"].ForceNew {
+		t.Error("latticeve_project.name should support in-place updates")
+	}
+	if project.UpdateContext == nil {
+		t.Error("latticeve_project should define UpdateContext")
+	}
+
+	zone := resourceZone()
+	if zone.Schema["name"].ForceNew {
+		t.Error("latticeve_zone.name should support in-place updates")
+	}
+	if zone.Schema["description"].ForceNew {
+		t.Error("latticeve_zone.description should support in-place updates")
+	}
+	if zone.UpdateContext == nil {
+		t.Error("latticeve_zone should define UpdateContext")
+	}
+
+	vpc := resourceVPC()
+	if vpc.Schema["name"].ForceNew {
+		t.Error("latticeve_vpc.name should support in-place updates")
+	}
+	if vpc.UpdateContext == nil {
+		t.Error("latticeve_vpc should define UpdateContext")
+	}
+}
+
+func TestZoneUpdateSendsNameAndDescription(t *testing.T) {
+	const zoneID = "11111111-1111-4111-8111-111111111111"
+	var gotMethod string
+	var gotPath string
+	var gotBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/zones/"+zoneID:
+			gotMethod = r.Method
+			gotPath = r.URL.Path
+			if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+				t.Errorf("decode body: %v", err)
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"zone": map[string]any{
+					"id":          zoneID,
+					"name":        gotBody["name"],
+					"description": gotBody["description"],
+					"state":       "enabled",
+					"created_at":  "2026-01-01T00:00:00Z",
+				},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/zones":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"zones": []map[string]any{{
+					"id":          zoneID,
+					"name":        "zone-a",
+					"description": "updated desc",
+					"state":       "enabled",
+					"created_at":  "2026-01-01T00:00:00Z",
+				}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client, err := NewClient(ClientConfig{Endpoint: server.URL, APIKey: "lve_ak_test", ProviderVersion: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := resourceZone()
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"name":        "zone-a",
+		"description": "updated desc",
+	})
+	d.SetId(zoneID)
+	if diags := res.UpdateContext(context.Background(), d, client); diags.HasError() {
+		t.Fatalf("UpdateContext failed: %v", diags)
+	}
+	if gotMethod != http.MethodPatch || gotPath != "/api/v1/zones/"+zoneID {
+		t.Fatalf("unexpected request %s %s", gotMethod, gotPath)
+	}
+	if gotBody["name"] != "zone-a" || gotBody["description"] != "updated desc" {
+		t.Fatalf("PATCH body missing name or description: %#v", gotBody)
+	}
+}
