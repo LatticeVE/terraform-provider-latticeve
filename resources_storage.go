@@ -177,10 +177,13 @@ func resourceVolume() *schema.Resource {
 					}
 				}
 			}
-			if err := client.Delete(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}", d)); err != nil && !isNotFound(err) {
+			if err := client.Delete(ctx, resolvePath("/api/v1/projects/{project_id}/volumes/{id}", d)); err != nil {
+				if isNotFound(err) {
+					return nil
+				}
 				return err
 			}
-			return nil
+			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/volumes", d), "volumes", d.Id())
 		},
 		importFields: []string{"project_id"},
 	})

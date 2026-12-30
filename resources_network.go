@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -50,6 +51,7 @@ func resourceSecurityGroup() *schema.Resource {
 		readWrapper:   "security_group",
 		readSingle:    true,
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/security-groups/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }
@@ -85,14 +87,18 @@ func resourceSecurityGroupRule() *schema.Resource {
 			if err != nil {
 				return false, err
 			}
-			rawRules, ok := group["rules"].([]any)
-			if !ok {
+			rawVal, hasRules := group["rules"]
+			if !hasRules || rawVal == nil {
 				return false, nil
+			}
+			rawRules, ok := rawVal.([]any)
+			if !ok {
+				return false, fmt.Errorf("security group %s returned unexpected rules field (%T)", toString(d.Get("security_group_id")), rawVal)
 			}
 			for _, raw := range rawRules {
 				rule, ok := raw.(map[string]any)
 				if !ok {
-					continue
+					return false, fmt.Errorf("security group %s returned malformed rule entry (%T)", toString(d.Get("security_group_id")), raw)
 				}
 				if toString(rule["id"]) != d.Id() {
 					continue
@@ -155,6 +161,7 @@ func resourceFloatingIP() *schema.Resource {
 			return nil
 		},
 		deletePath:   pathTemplate("/api/v1/projects/{project_id}/floating-ips/{id}"),
+		waitDelete:   true,
 		importFields: []string{"project_id"},
 	})
 }
@@ -197,6 +204,7 @@ func resourceLoadBalancer() *schema.Resource {
 		updateFields:  []string{"backends"},
 		updateWrapper: "load_balancer",
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/load-balancers/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }
@@ -222,6 +230,7 @@ func resourcePortForwarding() *schema.Resource {
 		readPath:      pathTemplate("/api/v1/projects/{project_id}/port-forwarding"),
 		readWrapper:   "rules",
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/port-forwarding/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }

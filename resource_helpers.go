@@ -37,8 +37,9 @@ type attrSpec struct {
 	noSend        bool
 	noCreate      bool
 	noUpdate      bool
-	noSet         bool
-	objFlag       bool
+	noSet              bool
+	clearIfMissingFlag bool
+	objFlag            bool
 	description   string
 	defVal        any
 	maxItems      int
@@ -80,7 +81,8 @@ func (a attrSpec) validateWith(fn schema.SchemaValidateFunc) attrSpec {
 	a.validate = fn
 	return a
 }
-func (a attrSpec) inputOnly() attrSpec  { a.noSet = true; return a }
+func (a attrSpec) inputOnly() attrSpec      { a.noSet = true; return a }
+func (a attrSpec) clearIfMissing() attrSpec { a.clearIfMissingFlag = true; return a }
 func (a attrSpec) notSent() attrSpec    { a.noSend = true; return a }
 func (a attrSpec) skipCreate() attrSpec { a.noCreate = true; return a }
 func (a attrSpec) skipUpdate() attrSpec { a.noUpdate = true; return a }
@@ -258,6 +260,10 @@ func coerceValue(value any, s *schema.Schema) (any, error) {
 }
 
 func setAttrs(d *schema.ResourceData, attrs []attrSpec, item map[string]any) error {
+	return setAttrsWithExtras(d, attrs, item, nil)
+}
+
+func setAttrsWithExtras(d *schema.ResourceData, attrs []attrSpec, item map[string]any, preserveMissing map[string]bool) error {
 	schemaMap := buildSchema(attrs)
 	for _, a := range attrs {
 		if a.noSet || a.writeOnlyFlag {
@@ -265,6 +271,24 @@ func setAttrs(d *schema.ResourceData, attrs []attrSpec, item map[string]any) err
 		}
 		raw, ok := item[a.jsonField()]
 		if !ok || raw == nil {
+			if (a.compFlag && !a.optFlag && !preserveMissing[a.tf]) || a.clearIfMissingFlag {
+				var zero any
+				switch a.kind {
+				case kindString:
+					zero = ""
+				case kindInt:
+					zero = 0
+				case kindFloat:
+					zero = 0.0
+				case kindBool:
+					zero = false
+				default:
+					continue
+				}
+				if err := d.Set(a.tf, zero); err != nil {
+					return fmt.Errorf("clear %s: %w", a.tf, err)
+				}
+			}
 			continue
 		}
 		if a.objFlag {
@@ -583,6 +607,7 @@ type resourceConfig struct {
 
 	deletePath   func(*schema.ResourceData) string
 	deleteNoop   bool
+	waitDelete   bool
 	deleteCustom func(context.Context, *schema.ResourceData, *Client) error
 
 	importFields []string
@@ -725,7 +750,7 @@ func makeRead(cfg resourceConfig) schema.ReadContextFunc {
 			d.SetId("")
 			return nil
 		}
-		if err := setAttrs(d, cfg.attrs, obj); err != nil {
+		if err := setAttrsWithExtras(d, cfg.attrs, obj, preserveExtrasMap(cfg.createExtras)); err != nil {
 			return diag.FromErr(err)
 		}
 		if cfg.afterRead != nil {
@@ -770,13 +795,24 @@ func makeUpdate(cfg resourceConfig) schema.UpdateContextFunc {
 				if err != nil {
 					return diag.FromErr(err)
 				}
-				if err := setAttrs(d, cfg.attrs, obj); err != nil {
+				if err := setAttrsWithExtras(d, cfg.attrs, obj, preserveExtrasMap(cfg.createExtras)); err != nil {
 					return diag.FromErr(err)
 				}
 			}
 		}
 		return makeRead(cfg)(ctx, d, meta)
 	}
+}
+
+func preserveExtrasMap(extras map[string]string) map[string]bool {
+	if len(extras) == 0 {
+		return nil
+	}
+	m := make(map[string]bool, len(extras))
+	for _, tfName := range extras {
+		m[tfName] = true
+	}
+	return m
 }
 
 func makeDelete(cfg resourceConfig) schema.DeleteContextFunc {
@@ -800,8 +836,23 @@ func makeDelete(cfg resourceConfig) schema.DeleteContextFunc {
 		if cfg.deletePath == nil {
 			return diag.Errorf("delete is not supported for this resource")
 		}
-		if err := client.Delete(ctx, cfg.deletePath(d)); err != nil && !isNotFound(err) {
+		if err := client.Delete(ctx, cfg.deletePath(d)); err != nil {
+			if isNotFound(err) {
+				d.SetId("")
+				return nil
+			}
 			return diag.FromErr(err)
+		}
+		if cfg.waitDelete && cfg.readPath != nil {
+			var waitErr error
+			if cfg.readSingle {
+				waitErr = waitForSingleDeletion(ctx, client, cfg.readPath(d), cfg.readWrapper, d.Id())
+			} else {
+				waitErr = waitForListedDeletion(ctx, client, cfg.readPath(d), cfg.readWrapper, d.Id())
+			}
+			if waitErr != nil {
+				return diag.FromErr(waitErr)
+			}
 		}
 		d.SetId("")
 		return nil

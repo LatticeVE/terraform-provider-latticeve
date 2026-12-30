@@ -325,16 +325,20 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"storage_pools": items})
 	case r.Method == http.MethodPost && path == "/api/v1/templates":
-		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "minimum_cpus", "minimum_memory_bytes")
+		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "minimum_cpus", "minimum_memory_bytes", "source_url")
 		if !ok {
 			return
+		}
+		state := "preparing"
+		if body["source_url"] != nil && toString(body["source_url"]) != "" {
+			state = "ready"
 		}
 		m.mu.Lock()
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "name": body["name"], "image_ref": body["image_ref"], "os_type": body["os_type"],
 			"format": body["format"], "minimum_cpus": body["minimum_cpus"], "minimum_memory_bytes": body["minimum_memory_bytes"],
-			"state": "preparing", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+			"state": state, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
 		m.templates[id] = obj
 		m.mu.Unlock()
@@ -1539,6 +1543,7 @@ resource "latticeve_storage_pool" "ceph" {
 resource "latticeve_template" "test" {
   name                = "ubuntu"
   image_ref           = "ubuntu-24.04"
+  source_url          = "https://example.com/ubuntu.raw"
   os_type             = "linux"
   minimum_cpus        = 1
   minimum_memory_bytes = 1073741824
@@ -1921,6 +1926,7 @@ resource "latticeve_zone" "test" {
 resource "latticeve_template" "test" {
   name                 = "ubuntu"
   image_ref            = "ubuntu-24.04"
+  source_url           = "https://example.com/ubuntu.raw"
   os_type              = "linux"
   minimum_cpus         = 1
   minimum_memory_bytes = 1073741824
@@ -2508,6 +2514,7 @@ resource "latticeve_zone" "test" {
 resource "latticeve_template" "test" {
   name                 = "ubuntu"
   image_ref            = "ubuntu-24.04"
+  source_url           = "https://example.com/ubuntu.raw"
   os_type              = "linux"
   minimum_cpus         = 1
   minimum_memory_bytes = 1073741824
@@ -2739,6 +2746,7 @@ resource "latticeve_zone" "test" {
 resource "latticeve_template" "test" {
   name                 = "ubuntu"
   image_ref            = "ubuntu-24.04"
+  source_url           = "https://example.com/ubuntu.raw"
   os_type              = "linux"
   minimum_cpus         = 1
   minimum_memory_bytes = 1073741824

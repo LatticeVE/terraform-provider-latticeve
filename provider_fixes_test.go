@@ -459,13 +459,15 @@ func TestProviderNetworkInPlacePoolRangeUpdate(t *testing.T) {
 		t.Fatalf("UpdateContext failed: %v", diags)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if patchBody["ipv4_allocation_start"] != "192.168.1.180" || patchBody["ipv4_allocation_end"] != "192.168.1.250" {
+		mu.Unlock()
 		t.Fatalf("unexpected PATCH payload: %#v", patchBody)
 	}
 	if !stateCalled {
+		mu.Unlock()
 		t.Fatal("expected state POST to be called")
 	}
+	mu.Unlock()
 	if d.Get("ipv4_allocation_start") != "192.168.1.180" || d.Get("ipv4_allocation_end") != "192.168.1.250" || d.Get("state") != "enabled" {
 		t.Fatalf("unexpected state after update: start=%v end=%v state=%v",
 			d.Get("ipv4_allocation_start"), d.Get("ipv4_allocation_end"), d.Get("state"))
