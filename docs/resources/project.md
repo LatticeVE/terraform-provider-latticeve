@@ -3,12 +3,12 @@
 page_title: "latticeve_project Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE project. Projects are create-only through the current API.
+  Manages a LatticeVE project.
 ---
 
 # latticeve_project (Resource)
 
-Manages a LatticeVE project. Projects are create-only through the current API.
+Manages a LatticeVE project.
 
 ## Example Usage
 

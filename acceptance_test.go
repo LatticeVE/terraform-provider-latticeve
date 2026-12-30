@@ -194,6 +194,38 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.projects)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"projects": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/projects/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/projects/"), "/"):
+		id := strings.TrimPrefix(path, "/api/v1/projects/")
+		body, ok := decodeBody(w, r, "name")
+		if !ok {
+			return
+		}
+		name := strings.TrimSpace(toString(body["name"]))
+		if name == "" {
+			writeProblem(w, http.StatusBadRequest, "name must be 1-128 characters")
+			return
+		}
+		m.mu.Lock()
+		obj := m.projects[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "project not found")
+			return
+		}
+		obj["name"] = name
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"project": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/projects/"), "/"):
+		id := strings.TrimPrefix(path, "/api/v1/projects/")
+		m.mu.Lock()
+		if m.projects[id] == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "project not found")
+			return
+		}
+		delete(m.projects, id)
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && path == "/api/v1/zones":
 		body, ok := decodeBody(w, r, "name", "description")
 		if !ok {
@@ -210,6 +242,40 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.zones)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"zones": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/zones/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/zones/"), "/"):
+		id := strings.TrimPrefix(path, "/api/v1/zones/")
+		body, ok := decodeBody(w, r, "name", "description")
+		if !ok {
+			return
+		}
+		name := strings.TrimSpace(toString(body["name"]))
+		if name == "" {
+			writeProblem(w, http.StatusBadRequest, "name must be 1-128 characters and description at most 1024 characters")
+			return
+		}
+		desc := strings.TrimSpace(toString(body["description"]))
+		m.mu.Lock()
+		obj := m.zones[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "zone not found")
+			return
+		}
+		obj["name"] = name
+		obj["description"] = desc
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"zone": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/zones/") && !strings.Contains(strings.TrimPrefix(path, "/api/v1/zones/"), "/"):
+		id := strings.TrimPrefix(path, "/api/v1/zones/")
+		m.mu.Lock()
+		if m.zones[id] == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "zone not found")
+			return
+		}
+		delete(m.zones, id)
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/zones/") && strings.HasSuffix(path, "/storage-pools"):
 		zoneID := strings.Split(strings.TrimPrefix(path, "/api/v1/zones/"), "/")[0]
 		body, ok := decodeBody(w, r, "name", "backend", "shared", "backend_config", "capacity_bytes")
@@ -379,6 +445,27 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"vpc": obj, "subnets": []any{}, "routes": routes, "peerings": []any{}, "load_balancers": []any{}})
+	case r.Method == http.MethodPatch && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		body, ok := decodeBody(w, r, "name")
+		if !ok {
+			return
+		}
+		name := strings.TrimSpace(toString(body["name"]))
+		if name == "" {
+			writeProblem(w, http.StatusBadRequest, "valid name is required")
+			return
+		}
+		m.mu.Lock()
+		obj := m.vpcs[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "vpc not found")
+			return
+		}
+		obj["name"] = name
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"vpc": obj})
 	case r.Method == http.MethodDelete && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes"):
 		id := path[strings.LastIndex(path, "/")+1:]
 		m.mu.Lock()
@@ -1760,6 +1847,14 @@ output "data_security_groups_count" {
 	if strings.TrimSpace(stateOut) != "" {
 		t.Errorf("state should be empty after destroy, got:\n%s", stateOut)
 	}
+	api.mu.Lock()
+	remainingProjects := len(api.projects)
+	remainingZones := len(api.zones)
+	remainingVPCs := len(api.vpcs)
+	api.mu.Unlock()
+	if remainingProjects != 0 || remainingZones != 0 || remainingVPCs != 0 {
+		t.Errorf("expected projects/zones/vpcs deleted on destroy, got projects=%d zones=%d vpcs=%d", remainingProjects, remainingZones, remainingVPCs)
+	}
 
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -2342,6 +2437,14 @@ output "data_oidc_providers_count" {
 		t.Errorf("state should be empty after destroy, got:\n%s", stateOut)
 	}
 	api.mu.Lock()
+	remainingProjects := len(api.projects)
+	remainingZones := len(api.zones)
+	remainingVPCs := len(api.vpcs)
+	api.mu.Unlock()
+	if remainingProjects != 0 || remainingZones != 0 || remainingVPCs != 0 {
+		t.Errorf("expected projects/zones/vpcs deleted on destroy, got projects=%d zones=%d vpcs=%d", remainingProjects, remainingZones, remainingVPCs)
+	}
+	api.mu.Lock()
 	defer api.mu.Unlock()
 	if len(api.routes) != 0 || len(api.peerings) != 0 || len(api.k3sClusters) != 0 || len(api.instanceGroups) != 0 || len(api.affinityGroups) != 0 || len(api.autoscaleGroups) != 0 || len(api.isos) != 0 || len(api.floatingIPs) != 0 || len(api.loadBalancers) != 0 || len(api.portForwardings) != 0 || len(api.vpnTunnels) != 0 || len(api.bgpPeers) != 0 || len(api.apiKeys) != 0 || len(api.oidcProviders) != 0 || len(api.projectMembers) != 0 || len(api.accountMembers) != 0 {
 		t.Errorf("deletable additional resources should be removed from mock API")
@@ -2557,6 +2660,13 @@ resource "latticeve_account_member" "test" {
   role           = %q
 }
 
+output "project_id" { value = latticeve_project.test.id }
+output "project_name" { value = latticeve_project.test.name }
+output "zone_id" { value = latticeve_zone.test.id }
+output "zone_name" { value = latticeve_zone.test.name }
+output "zone_description" { value = latticeve_zone.test.description }
+output "vpc_id" { value = latticeve_vpc.test.id }
+output "vpc_name" { value = latticeve_vpc.test.name }
 output "provider_network_state" { value = latticeve_provider_network.test.state }
 output "floating_ip_port_id" { value = latticeve_floating_ip.test.port_id }
 output "lb_backend_port" { value = latticeve_load_balancer.test.backends[0].port }
@@ -2605,12 +2715,12 @@ resource "latticeve_account" "test" {
 
 resource "latticeve_project" "test" {
   account_id = latticeve_account.test.id
-  name       = "proj"
+  name       = "proj-renamed"
 }
 
 resource "latticeve_zone" "test" {
-  name        = "zone"
-  description = "zone"
+  name        = "zone-renamed"
+  description = "zone updated"
 }
 
 resource "latticeve_template" "test" {
@@ -2631,7 +2741,7 @@ resource "latticeve_vm_offering" "test" {
 resource "latticeve_vpc" "test" {
   project_id = latticeve_project.test.id
   zone_id    = latticeve_zone.test.id
-  name       = "vpc"
+  name       = "vpc-renamed"
   cidr       = "10.30.0.0/24"
 }
 
@@ -2784,6 +2894,13 @@ resource "latticeve_account_member" "test" {
   role           = "account_admin"
 }
 
+output "project_id" { value = latticeve_project.test.id }
+output "project_name" { value = latticeve_project.test.name }
+output "zone_id" { value = latticeve_zone.test.id }
+output "zone_name" { value = latticeve_zone.test.name }
+output "zone_description" { value = latticeve_zone.test.description }
+output "vpc_id" { value = latticeve_vpc.test.id }
+output "vpc_name" { value = latticeve_vpc.test.name }
 output "provider_network_state" { value = latticeve_provider_network.test.state }
 output "floating_ip_port_id" { value = latticeve_floating_ip.test.port_id }
 output "lb_backend_port" { value = latticeve_load_balancer.test.backends[0].port }
@@ -2871,6 +2988,10 @@ output "vm_two_id" { value = latticeve_vm.two.id }
 	}
 
 	initial := apply(base)
+	expect(initial, "project_name", "proj")
+	expect(initial, "zone_name", "zone")
+	expect(initial, "zone_description", "zone")
+	expect(initial, "vpc_name", "vpc")
 	expect(initial, "provider_network_state", "disabled")
 	expect(initial, "floating_ip_port_id", nil)
 	expect(initial, "lb_backend_port", 8080)
@@ -2895,6 +3016,13 @@ output "vm_two_id" { value = latticeve_vm.two.id }
 	expect(initial, "account_member_role", "account_reader")
 
 	changed := apply(updated)
+	expect(changed, "project_id", initial["project_id"])
+	expect(changed, "project_name", "proj-renamed")
+	expect(changed, "zone_id", initial["zone_id"])
+	expect(changed, "zone_name", "zone-renamed")
+	expect(changed, "zone_description", "zone updated")
+	expect(changed, "vpc_id", initial["vpc_id"])
+	expect(changed, "vpc_name", "vpc-renamed")
 	expect(changed, "provider_network_state", "enabled")
 	expect(changed, "floating_ip_port_id", "port-456")
 	expect(changed, "lb_backend_port", 9090)
@@ -2934,6 +3062,14 @@ output "vm_two_id" { value = latticeve_vm.two.id }
 	}
 	if strings.TrimSpace(stateOut) != "" {
 		t.Errorf("state should be empty after destroy, got:\n%s", stateOut)
+	}
+	api.mu.Lock()
+	remainingProjects := len(api.projects)
+	remainingZones := len(api.zones)
+	remainingVPCs := len(api.vpcs)
+	api.mu.Unlock()
+	if remainingProjects != 0 || remainingZones != 0 || remainingVPCs != 0 {
+		t.Errorf("expected projects/zones/vpcs deleted on destroy, got projects=%d zones=%d vpcs=%d", remainingProjects, remainingZones, remainingVPCs)
 	}
 }
 

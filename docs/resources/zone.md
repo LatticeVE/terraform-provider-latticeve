@@ -3,12 +3,12 @@
 page_title: "latticeve_zone Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE zone. Zones are create-only through the current API.
+  Manages a LatticeVE zone.
 ---
 
 # latticeve_zone (Resource)
 
-Manages a LatticeVE zone. Zones are create-only through the current API.
+Manages a LatticeVE zone.
 
 ## Example Usage
 
