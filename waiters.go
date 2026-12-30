@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -55,8 +56,9 @@ func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, 
 func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrapper, id string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
 	defer cancel()
+	query := url.Values{"include_deleting": {"true"}}
 	for {
-		data, err := client.Get(waitCtx, listPath, nil)
+		data, err := client.Get(waitCtx, listPath, query)
 		if err != nil {
 			if isNotFound(err) {
 				return nil
@@ -88,8 +90,9 @@ func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrappe
 func waitForSingleDeletion(ctx context.Context, client *Client, path, wrapper, id string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
 	defer cancel()
+	query := url.Values{"include_deleting": {"true"}}
 	for {
-		data, err := client.Get(waitCtx, path, nil)
+		data, err := client.Get(waitCtx, path, query)
 		if err != nil {
 			if isNotFound(err) {
 				return nil

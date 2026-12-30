@@ -62,7 +62,7 @@ func resourceSecurityGroupRule() *schema.Resource {
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the security group."),
 		field(kindString, "security_group_id").required().forceNew().skipCreate().desc("Security group UUID."),
 		field(kindString, "direction").required().forceNew().validateWith(validation.StringInSlice([]string{"ingress", "egress"}, false)).desc("Traffic direction: ingress or egress."),
-		field(kindInt, "priority").required().forceNew().validateWith(validation.IntBetween(0, 65535)).desc("Rule priority (0-65535)."),
+		field(kindInt, "priority").required().forceNew().validateWith(validation.IntBetween(4, 32767)).desc("Rule priority (4-32767; 0-3 reserved for default/infra policies)."),
 		field(kindString, "action").required().forceNew().validateWith(validation.StringInSlice([]string{"allow", "deny"}, false)).desc("Rule action: allow or deny."),
 		field(kindString, "protocol").required().forceNew().validateWith(validation.StringInSlice([]string{"any", "tcp", "udp", "icmp", "icmpv6"}, false)).desc("Protocol: any, tcp, udp, icmp, or icmpv6."),
 		field(kindString, "remote_cidr").required().forceNew().validateWith(validateIPv4OrIPv6CIDR).desc("Remote CIDR."),

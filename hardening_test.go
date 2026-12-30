@@ -18,11 +18,14 @@ func TestAsyncDeletionWaiters(t *testing.T) {
 	waitPollInterval = 10 * time.Millisecond
 	defer func() { waitPollInterval = orig }()
 
-	var listReads atomic.Int32
+	var listReads, singleReads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/projects/p1/networks":
+			if r.URL.Query().Get("include_deleting") != "true" {
+				t.Errorf("expected include_deleting=true on list deletion poll, got %q", r.URL.RawQuery)
+			}
 			n := listReads.Add(1)
 			if n < 2 {
 				_ = json.NewEncoder(w).Encode(map[string]any{"networks": []any{map[string]any{"id": "net-1", "state": "deleting"}}})
@@ -30,6 +33,10 @@ func TestAsyncDeletionWaiters(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"networks": []any{}})
 		case "/api/v1/projects/p1/k3s-clusters/c1":
+			if r.URL.Query().Get("include_deleting") != "true" {
+				t.Errorf("expected include_deleting=true on single deletion poll, got %q", r.URL.RawQuery)
+			}
+			singleReads.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"cluster": map[string]any{"id": "c1", "state": "error", "last_error": "node drain failed"}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -46,6 +53,9 @@ func TestAsyncDeletionWaiters(t *testing.T) {
 	}
 	if err := waitForSingleDeletion(context.Background(), client, "/api/v1/projects/p1/k3s-clusters/c1", "cluster", "c1"); err == nil || !strings.Contains(err.Error(), "node drain failed") {
 		t.Fatalf("waitForSingleDeletion error = %v, want node drain failed", err)
+	}
+	if singleReads.Load() < 1 {
+		t.Fatalf("expected >= 1 single poll, got %d", singleReads.Load())
 	}
 }
 
