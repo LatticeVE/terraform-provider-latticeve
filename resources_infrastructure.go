@@ -205,8 +205,8 @@ func resourceProviderNetwork() *schema.Resource {
 		field(kindInt, "mtu").required().forceNew().validateWith(validation.IntBetween(576, 9216)).desc("MTU."),
 		field(kindString, "ipv4_cidr").optional().forceNew().validateWith(validateIPv4CIDR).desc("Optional IPv4 CIDR."),
 		field(kindString, "ipv4_gateway").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 gateway."),
-		field(kindString, "ipv4_allocation_start").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range start."),
-		field(kindString, "ipv4_allocation_end").optional().forceNew().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range end."),
+		field(kindString, "ipv4_allocation_start").optional().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range start. Can be updated in place while retaining all currently allocated IPs."),
+		field(kindString, "ipv4_allocation_end").optional().validateWith(validateIPv4Address).desc("Optional IPv4 allocation range end. Can be updated in place while retaining all currently allocated IPs."),
 		field(kindString, "ipv6_prefix").optional().forceNew().validateWith(validateIPv6Prefix64).desc("Optional IPv6 /64 prefix."),
 		field(kindString, "ipv6_gateway").optional().forceNew().validateWith(validateIPv6Address).desc("Optional IPv6 gateway."),
 		field(kindString, "state").optional().computed().skipCreate().validateWith(validation.StringInSlice([]string{"enabled", "disabled"}, false)).desc("Mapping state. New mappings start disabled; set enabled to activate."),
@@ -214,7 +214,7 @@ func resourceProviderNetwork() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	return newResource(resourceConfig{
-		description: "Registers a LatticeVE provider network mapping. Provider networks are create-only; the state can be enabled or disabled.",
+		description: "Registers a LatticeVE provider network mapping. The state and IPv4 allocation pool range can be updated in place.",
 		attrs:       attrs,
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			desired := toString(d.Get("state"))
@@ -245,14 +245,33 @@ func resourceProviderNetwork() *schema.Resource {
 			}
 			return nil
 		},
-		readPath:      pathTemplate("/api/v1/zones/{zone_id}/provider-networks"),
-		readWrapper:   "provider_networks",
-		updatePath:    pathTemplate("/api/v1/zones/{zone_id}/provider-networks/{id}/state"),
-		updateMethod:  "POST",
-		updateFields:  []string{"state"},
-		updateWrapper: "provider_network",
-		deleteNoop:    true,
-		importFields:  []string{"zone_id"},
+		readPath:    pathTemplate("/api/v1/zones/{zone_id}/provider-networks"),
+		readWrapper: "provider_networks",
+		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			if d.HasChanges("ipv4_allocation_start", "ipv4_allocation_end") {
+				start := strings.TrimSpace(toString(d.Get("ipv4_allocation_start")))
+				end := strings.TrimSpace(toString(d.Get("ipv4_allocation_end")))
+				if start == "" || end == "" {
+					return fmt.Errorf("both ipv4_allocation_start and ipv4_allocation_end must be set when updating the IPv4 allocation pool")
+				}
+				if _, err := client.Patch(ctx, resolvePath("/api/v1/zones/{zone_id}/provider-networks/{id}", d), map[string]any{
+					"ipv4_allocation_start": start,
+					"ipv4_allocation_end":   end,
+				}); err != nil {
+					return err
+				}
+			}
+			if d.HasChange("state") {
+				if _, err := client.Post(ctx, resolvePath("/api/v1/zones/{zone_id}/provider-networks/{id}/state", d), map[string]any{
+					"state": toString(d.Get("state")),
+				}, nil); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		deleteNoop:   true,
+		importFields: []string{"zone_id"},
 	})
 }
 

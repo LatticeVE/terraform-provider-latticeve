@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -397,5 +398,87 @@ func TestTemplateUploadAndDelete(t *testing.T) {
 	d.SetId(templateID)
 	if diags := resource.DeleteContext(context.Background(), d, client); diags.HasError() {
 		t.Fatalf("DeleteContext 404 failed: %v", diags)
+	}
+}
+
+func TestProviderNetworkInPlacePoolRangeUpdate(t *testing.T) {
+	const (
+		zoneID = "00000000-0000-4000-8000-000000000950"
+		netID  = "00000000-0000-4000-8000-000000000951"
+	)
+	res := resourceProviderNetwork()
+	if res.Schema["ipv4_allocation_start"].ForceNew {
+		t.Fatal("ipv4_allocation_start should not be ForceNew")
+	}
+	if res.Schema["ipv4_allocation_end"].ForceNew {
+		t.Fatal("ipv4_allocation_end should not be ForceNew")
+	}
+
+	var mu sync.Mutex
+	var patchBody map[string]any
+	var stateCalled bool
+	stored := map[string]any{
+		"id": netID, "zone_id": zoneID, "name": "lan-public", "physical_network": "lan",
+		"vlan_id": 0, "mtu": 1500, "ipv4_cidr": "192.168.1.0/24", "ipv4_gateway": "192.168.1.1",
+		"ipv4_allocation_start": "192.168.1.200", "ipv4_allocation_end": "192.168.1.249",
+		"state": "disabled", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+	}
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/api/v1/zones/"+zoneID+"/provider-networks/"+netID:
+			var payload map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+				t.Errorf("decode PATCH: %v", err)
+			}
+			patchBody = payload
+			stored["ipv4_allocation_start"] = payload["ipv4_allocation_start"]
+			stored["ipv4_allocation_end"] = payload["ipv4_allocation_end"]
+			writeJSON(w, http.StatusOK, map[string]any{"provider_network": stored})
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/zones/"+zoneID+"/provider-networks/"+netID+"/state":
+			stateCalled = true
+			stored["state"] = "enabled"
+			writeJSON(w, http.StatusOK, map[string]any{"provider_network": stored})
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/zones/"+zoneID+"/provider-networks":
+			writeJSON(w, http.StatusOK, map[string]any{"provider_networks": []any{stored}})
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.Error(w, "unexpected", http.StatusNotFound)
+		}
+	}))
+
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"zone_id": zoneID, "name": "lan-public", "physical_network": "lan",
+		"vlan_id": 0, "mtu": 1500, "ipv4_cidr": "192.168.1.0/24", "ipv4_gateway": "192.168.1.1",
+		"ipv4_allocation_start": "192.168.1.180", "ipv4_allocation_end": "192.168.1.250",
+		"state": "enabled",
+	})
+	d.SetId(netID)
+	if diags := res.UpdateContext(context.Background(), d, client); diags.HasError() {
+		t.Fatalf("UpdateContext failed: %v", diags)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if patchBody["ipv4_allocation_start"] != "192.168.1.180" || patchBody["ipv4_allocation_end"] != "192.168.1.250" {
+		t.Fatalf("unexpected PATCH payload: %#v", patchBody)
+	}
+	if !stateCalled {
+		t.Fatal("expected state POST to be called")
+	}
+	if d.Get("ipv4_allocation_start") != "192.168.1.180" || d.Get("ipv4_allocation_end") != "192.168.1.250" || d.Get("state") != "enabled" {
+		t.Fatalf("unexpected state after update: start=%v end=%v state=%v",
+			d.Get("ipv4_allocation_start"), d.Get("ipv4_allocation_end"), d.Get("state"))
+	}
+
+	// Only one bound set should return an error without sending PATCH.
+	bad := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"zone_id": zoneID, "name": "lan-public", "physical_network": "lan",
+		"vlan_id": 0, "mtu": 1500, "ipv4_cidr": "192.168.1.0/24", "ipv4_gateway": "192.168.1.1",
+		"ipv4_allocation_start": "192.168.1.190",
+	})
+	bad.SetId(netID)
+	if diags := res.UpdateContext(context.Background(), bad, client); !diags.HasError() {
+		t.Fatal("expected error when only one allocation bound is set")
 	}
 }

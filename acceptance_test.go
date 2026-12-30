@@ -726,6 +726,19 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.providerNetworks)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"provider_networks": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/zones/") && strings.Contains(path, "/provider-networks/"):
+		parts := strings.Split(path, "/")
+		id := parts[6]
+		body, ok := decodeBody(w, r, "ipv4_allocation_start", "ipv4_allocation_end")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.providerNetworks[id]
+		obj["ipv4_allocation_start"] = body["ipv4_allocation_start"]
+		obj["ipv4_allocation_end"] = body["ipv4_allocation_end"]
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"provider_network": obj})
 	case r.Method == http.MethodPost && strings.Contains(path, "/provider-networks/") && strings.HasSuffix(path, "/state"):
 		parts := strings.Split(path, "/")
 		id := parts[6]
