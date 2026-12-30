@@ -90,7 +90,7 @@ List data sources cover the corresponding resources (plus `latticeve_ports` for 
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_project`, `latticeve_zone`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 
@@ -104,6 +104,8 @@ The current LatticeVE API does not expose DELETE endpoints for `latticeve_accoun
 - `latticeve_volume` supports resize, attach, and detach, including asynchronous online KVM operations, and accepts `source_snapshot_id` to clone a ready snapshot. The provider waits for transitional volume states to settle.
 - `latticeve_volume_snapshot` and `latticeve_vm_snapshot` create host-side snapshots asynchronously and wait for `ready` or a bounded controller error. VM snapshots capture the root disk and attached data volumes; `include_memory = true` is rejected and `quiesce = true` freezes guest filesystems on KVM.
 - `latticeve_instance_group`, `latticeve_affinity_group`, and `latticeve_autoscale_group` manage membership/scale settings through their dedicated endpoints.
+- `latticeve_alert_webhook` requires an `https://` destination URL (matching the controller requirement).
+- Asynchronous deletions for VMs, volumes, networks, VPCs, VPC peerings, K3s clusters, security groups, floating IPs, load balancers, and port-forwarding rules are polled until the resource disappears or reports an error.
 - Transient API failures (`408`, `429`, `500`, `502`, `503`, `504`, and transient network errors) are retried up to three times with bounded exponential backoff for idempotent requests and requests carrying an `Idempotency-Key`. `Retry-After` is honored up to 30 seconds.
 - API error bodies are capped at 64 KiB, parsed as Problem Details, and sanitized before being returned in diagnostics.
 - Schemas validate URLs, CIDRs, IP addresses, ports, priorities, ASN/hold times, sizes, device names, and absolute storage paths at plan time.

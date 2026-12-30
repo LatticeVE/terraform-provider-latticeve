@@ -29,7 +29,7 @@ resource "latticeve_alert_webhook" "ops" {
 ### Required
 
 - `name` (String) Alert webhook name.
-- `url` (String) Destination HTTP or HTTPS webhook URL.
+- `url` (String) Destination HTTPS webhook URL.
 
 ### Optional
 
