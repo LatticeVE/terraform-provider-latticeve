@@ -3,12 +3,12 @@
 page_title: "latticeve_provider_network Resource - latticeve"
 subcategory: ""
 description: |-
-  Registers a LatticeVE provider network mapping. Provider networks are create-only; the state can be enabled or disabled.
+  Registers a LatticeVE provider network mapping. The state and IPv4 allocation pool range can be updated in place.
 ---
 
 # latticeve_provider_network (Resource)
 
-Registers a LatticeVE provider network mapping. Provider networks are create-only; the state can be enabled or disabled.
+Registers a LatticeVE provider network mapping. The state and IPv4 allocation pool range can be updated in place.
 
 ## Example Usage
 
@@ -40,8 +40,8 @@ resource "latticeve_provider_network" "example" {
 
 ### Optional
 
-- `ipv4_allocation_end` (String) Optional IPv4 allocation range end.
-- `ipv4_allocation_start` (String) Optional IPv4 allocation range start.
+- `ipv4_allocation_end` (String) Optional IPv4 allocation range end. Can be updated in place while retaining all currently allocated IPs.
+- `ipv4_allocation_start` (String) Optional IPv4 allocation range start. Can be updated in place while retaining all currently allocated IPs.
 - `ipv4_cidr` (String) Optional IPv4 CIDR.
 - `ipv4_gateway` (String) Optional IPv4 gateway.
 - `ipv6_gateway` (String) Optional IPv6 gateway.
