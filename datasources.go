@@ -375,7 +375,7 @@ func dataSourceK3sClusters() *schema.Resource {
 		wrapper:     "clusters",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "network_id"), field(kindString, "storage_pool_id"),
-			field(kindString, "name"), field(kindString, "runtime"), field(kindString, "cni"), field(kindString, "k3s_version"),
+			field(kindString, "name"), field(kindString, "runtime"), field(kindString, "architecture"), field(kindString, "cni"), field(kindString, "k3s_version"),
 			field(kindString, "template_id"), field(kindString, "control_plane_offering_id"), field(kindString, "worker_offering_id"),
 			field(kindInt, "control_plane_count"), field(kindInt, "worker_count"), field(kindBool, "autoscale_enabled"),
 			field(kindInt, "min_workers"), field(kindInt, "max_workers"), field(kindInt, "scale_up_cpu_percent"),

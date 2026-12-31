@@ -154,6 +154,17 @@ func listValues(items map[string]map[string]any) []map[string]any {
 	return out
 }
 
+func scopedValues(items map[string]map[string]any, projectID string) []map[string]any {
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range listValues(items) {
+		owner := toString(item["project_id"])
+		if owner == "" || (projectID != "" && owner == projectID) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "Bearer lve_ak_test" {
 		writeProblem(w, http.StatusUnauthorized, "missing bearer token")
@@ -386,7 +397,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case r.Method == http.MethodGet && (path == "/api/v1/instance-types" || path == "/api/v1/vm-offerings"):
 		m.mu.Lock()
-		items := listValues(m.vmOfferings)
+		items := scopedValues(m.vmOfferings, "")
 		m.mu.Unlock()
 		if path == "/api/v1/instance-types" {
 			writeJSON(w, http.StatusOK, map[string]any{"instance_types": items})
@@ -414,8 +425,9 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
 		}
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/instance-types") || strings.HasSuffix(path, "/vm-offerings")):
+		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
 		m.mu.Lock()
-		items := listValues(m.vmOfferings)
+		items := scopedValues(m.vmOfferings, projectID)
 		m.mu.Unlock()
 		if strings.HasSuffix(path, "/instance-types") {
 			writeJSON(w, http.StatusOK, map[string]any{"instance_types": items})
@@ -569,7 +581,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
-		body, ok := decodeBody(w, r, "name", "template_id", "offering_id", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids")
+		body, ok := decodeBody(w, r, "name", "template_id", "iso_id", "offering_id", "root_disk_bytes", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids")
 		if !ok {
 			return
 		}
@@ -581,7 +593,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"memory_bytes": 1073741824, "root_disk_bytes": 10737418240, "desired_generation": 1,
 			"observed_generation": 0, "created_at": "2026-01-01T00:00:00Z",
 		}
-		for _, key := range []string{"network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids"} {
+		for _, key := range []string{"iso_id", "root_disk_bytes", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids"} {
 			if value, ok := body[key]; ok {
 				obj[key] = value
 			}
@@ -831,7 +843,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case r.Method == http.MethodGet && (path == "/api/v1/network-profiles" || path == "/api/v1/network-offerings"):
 		m.mu.Lock()
-		items := listValues(m.networkOfferings)
+		items := scopedValues(m.networkOfferings, "")
 		m.mu.Unlock()
 		if path == "/api/v1/network-profiles" {
 			writeJSON(w, http.StatusOK, map[string]any{"network_profiles": items})
@@ -859,8 +871,9 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
 		}
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/network-profiles") || strings.HasSuffix(path, "/network-offerings")):
+		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
 		m.mu.Lock()
-		items := listValues(m.networkOfferings)
+		items := scopedValues(m.networkOfferings, projectID)
 		m.mu.Unlock()
 		if strings.HasSuffix(path, "/network-profiles") {
 			writeJSON(w, http.StatusOK, map[string]any{"network_profiles": items})
@@ -1158,18 +1171,28 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/isos"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
-		body, ok := decodeBody(w, r, "name", "url", "os_type", "bootable", "size_bytes")
+		body, ok := decodeBody(w, r, "name", "url", "source_url", "source_sha256", "upload_pending", "os_type", "architecture", "bootable", "size_bytes")
 		if !ok {
 			return
 		}
 		m.mu.Lock()
 		id := m.id()
 		obj := map[string]any{
-			"id": id, "project_id": projectID, "name": body["name"], "url": body["url"], "os_type": "linux",
-			"bootable": true, "size_bytes": 0, "state": "ready",
+			"id": id, "project_id": projectID, "name": body["name"], "url": body["url"], "source_url": body["source_url"],
+			"os_type": "linux", "architecture": "amd64", "bootable": true, "size_bytes": 0,
+			"state": "ready", "stored": false,
 			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
-		for _, key := range []string{"os_type", "bootable", "size_bytes"} {
+		if strings.TrimSpace(toString(body["source_url"])) != "" {
+			obj["stored"] = true
+			obj["raw_sha256"] = strings.Repeat("a", 64)
+		}
+		if body["upload_pending"] == true {
+			obj["state"] = "preparing"
+			obj["stored"] = false
+			obj["raw_sha256"] = ""
+		}
+		for _, key := range []string{"os_type", "architecture", "bootable", "size_bytes"} {
 			if value, ok := body[key]; ok {
 				obj[key] = value
 			}
@@ -1189,9 +1212,37 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		vmID := toString(body["vm_id"])
 		m.mu.Lock()
 		obj := m.isos[id]
-		obj["attached_vm_id"] = body["vm_id"]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "iso not found")
+			return
+		}
+		if obj["stored"] != true {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusConflict, "iso has no stored artifact to attach")
+			return
+		}
+		if prev := toString(obj["attached_vm_id"]); prev != "" && prev != vmID {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusConflict, "iso is attached to another vm")
+			return
+		}
+		vm := m.vms[vmID]
+		if vm == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "vm not found")
+			return
+		}
+		if old := toString(vm["iso_id"]); old != "" && old != id {
+			if oldISO := m.isos[old]; oldISO != nil {
+				delete(oldISO, "attached_vm_id")
+			}
+		}
+		obj["attached_vm_id"] = vmID
+		vm["iso_id"] = id
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"iso": obj})
 	case r.Method == http.MethodPost && strings.Contains(path, "/isos/") && strings.HasSuffix(path, "/detach"):
@@ -1199,12 +1250,29 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := parts[6]
 		m.mu.Lock()
 		obj := m.isos[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "iso not found")
+			return
+		}
+		if vmID := toString(obj["attached_vm_id"]); vmID != "" {
+			if vm := m.vms[vmID]; vm != nil && toString(vm["iso_id"]) == id {
+				delete(vm, "iso_id")
+			}
+		}
 		delete(obj, "attached_vm_id")
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"iso": obj})
 	case r.Method == http.MethodDelete && strings.Contains(path, "/isos/"):
 		id := path[strings.LastIndex(path, "/")+1:]
 		m.mu.Lock()
+		if obj := m.isos[id]; obj != nil {
+			if toString(obj["attached_vm_id"]) != "" {
+				m.mu.Unlock()
+				writeProblem(w, http.StatusConflict, "iso is attached")
+				return
+			}
+		}
 		delete(m.isos, id)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusNoContent, nil)
@@ -1970,8 +2038,8 @@ output "data_security_groups_count" {
 	expectOutput("data_storage_pools_count", 2)
 	expectOutput("data_storage_pool_path", "/var/lib/latticeve/pools/local-ssd")
 	expectOutput("data_templates_count", 1)
-	expectOutput("data_instance_types_count", 3)
-	expectOutput("data_vm_offerings_count", 3)
+	expectOutput("data_instance_types_count", 2)
+	expectOutput("data_vm_offerings_count", 2)
 	expectOutput("data_ssh_keys_count", 1)
 	expectOutput("data_vpcs_count", 1)
 	expectOutput("data_networks_count", 1)
@@ -2212,7 +2280,7 @@ resource "latticeve_autoscale_group" "test" {
 resource "latticeve_iso" "test" {
   project_id = latticeve_project.test.id
   name       = "iso"
-  url        = "https://example.invalid/os.iso"
+  source_url = "https://example.invalid/os.iso"
   vm_id      = latticeve_vm.test.id
 }
 
@@ -2599,8 +2667,8 @@ output "data_oidc_providers_count" {
 	expectOutput("smtp_has_password", true)
 	expectOutput("smtp_port", 587)
 	expectOutput("data_provider_networks_count", 1)
-	expectOutput("data_network_profiles_count", 3)
-	expectOutput("data_network_offerings_count", 3)
+	expectOutput("data_network_profiles_count", 2)
+	expectOutput("data_network_offerings_count", 2)
 	expectOutput("data_vpc_peerings_count", 1)
 	expectOutput("data_k3s_clusters_count", 1)
 	expectOutput("data_instance_groups_count", 1)
@@ -2815,7 +2883,7 @@ resource "latticeve_autoscale_group" "test" {
 resource "latticeve_iso" "test" {
   project_id = latticeve_project.test.id
   name       = "iso"
-  url        = "https://example.invalid/os.iso"
+  source_url = "https://example.invalid/os.iso"
   vm_id      = latticeve_vm.%s.id
 }
 
@@ -3062,7 +3130,7 @@ resource "latticeve_autoscale_group" "test" {
 resource "latticeve_iso" "test" {
   project_id = latticeve_project.test.id
   name       = "iso"
-  url        = "https://example.invalid/os.iso"
+  source_url = "https://example.invalid/os.iso"
   vm_id      = latticeve_vm.two.id
 }
 
