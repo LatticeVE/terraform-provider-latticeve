@@ -3,12 +3,12 @@
 page_title: "latticeve_vm_offering Resource - latticeve"
 subcategory: ""
 description: |-
-  Deprecated: use latticeve_instance_type instead. Creates a LatticeVE VM offering.
+  Deprecated: use latticeve_instance_type instead. Creates a LatticeVE VM offering. Global offerings are create-only; project-private offerings support deletion when unused.
 ---
 
 # latticeve_vm_offering (Resource)
 
-Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering.
+Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering. Global offerings are create-only; project-private offerings support deletion when unused.
 
 ## Example Usage
 

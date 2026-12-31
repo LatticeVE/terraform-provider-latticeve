@@ -3,12 +3,12 @@
 page_title: "latticeve_network_offering Resource - latticeve"
 subcategory: ""
 description: |-
-  Deprecated: use latticeve_network_profile instead. Creates a LatticeVE network offering.
+  Deprecated: use latticeve_network_profile instead. Creates a LatticeVE network offering. Global offerings are create-only; project-private offerings support deletion when unused.
 ---
 
 # latticeve_network_offering (Resource)
 
-Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering.
+Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering. Global offerings are create-only; project-private offerings support deletion when unused.
 
 ## Example Usage
 
