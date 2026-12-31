@@ -574,6 +574,55 @@ func resourceVMOffering() *schema.Resource {
 	return res
 }
 
+func networkProfileAttrs() []attrSpec {
+	return []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private network profile. Omit for a global network profile."),
+		field(kindString, "name").required().forceNew().desc("Network profile name."),
+		field(kindString, "topology").required().forceNew().validateWith(validation.StringInSlice([]string{"l2", "routed"}, false)).desc("Network topology: l2 or routed."),
+		field(kindBool, "ipv4_enabled").required().forceNew().desc("Enable IPv4."),
+		field(kindBool, "ipv6_enabled").required().forceNew().desc("Enable IPv6."),
+		field(kindBool, "dhcp4_enabled").required().forceNew().desc("Enable DHCPv4."),
+		field(kindBool, "dhcp6_enabled").required().forceNew().desc("Enable DHCPv6."),
+		field(kindBool, "ra_enabled").required().forceNew().desc("Enable router advertisements."),
+		field(kindString, "state").computed().desc("Network profile state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+}
+
+func resourceNetworkProfile() *schema.Resource {
+	res := newResource(resourceConfig{
+		description:   "Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.",
+		attrs:         networkProfileAttrs(),
+		createPath:    projectOrGlobalPath("/api/v1/network-profiles", "/api/v1/projects/{project_id}/network-profiles"),
+		createWrapper: "network_profile",
+		readPath:      projectOrGlobalPath("/api/v1/network-profiles", "/api/v1/projects/{project_id}/network-profiles"),
+		readWrapper:   "network_profiles",
+		deleteNoop:    true,
+		importCustom:  projectScopedImport("network-profile"),
+	})
+	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+		projectID := strings.TrimSpace(toString(d.Get("project_id")))
+		if projectID == "" {
+			d.SetId("")
+			return diag.Diagnostics{{
+				Severity: diag.Warning,
+				Summary:  "Global network profile removed from state only",
+				Detail:   "The LatticeVE API does not expose a delete operation for global network profiles. The network profile remains in the controller.",
+			}}
+		}
+		client := meta.(*Client)
+		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/network-profiles/" + url.PathEscape(d.Id())
+		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
+			return diag.FromErr(err)
+		}
+		d.SetId("")
+		return nil
+	}
+	return res
+}
+
 func resourceNetworkOffering() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
@@ -589,8 +638,8 @@ func resourceNetworkOffering() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
-		description:   "Creates a LatticeVE network offering. Offerings are create-only through the current API.",
+	res := newResource(resourceConfig{
+		description:   "Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		createWrapper: "offering",
@@ -599,6 +648,8 @@ func resourceNetworkOffering() *schema.Resource {
 		deleteNoop:    true,
 		importCustom:  projectScopedImport("network-offering"),
 	})
+	res.DeprecationMessage = "Deprecated: use latticeve_network_profile instead."
+	return res
 }
 
 func projectScopedImport(kind string) schema.StateContextFunc {

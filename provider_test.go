@@ -28,7 +28,7 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 	expectedResources := []string{
 		"latticeve_account", "latticeve_project", "latticeve_zone", "latticeve_host",
 		"latticeve_storage_pool", "latticeve_provider_network", "latticeve_template",
-		"latticeve_instance_type", "latticeve_vm_offering", "latticeve_network_offering", "latticeve_vm",
+		"latticeve_instance_type", "latticeve_vm_offering", "latticeve_network_profile", "latticeve_network_offering", "latticeve_vm",
 		"latticeve_network", "latticeve_vpc", "latticeve_vpc_route", "latticeve_vpc_peering",
 		"latticeve_security_group", "latticeve_security_group_rule", "latticeve_floating_ip",
 		"latticeve_load_balancer", "latticeve_volume", "latticeve_k3s_cluster", "latticeve_ssh_key",
@@ -49,7 +49,7 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 	expectedDataSources := []string{
 		"latticeve_accounts", "latticeve_projects", "latticeve_zones", "latticeve_hosts",
 		"latticeve_storage_pools", "latticeve_provider_networks", "latticeve_templates",
-		"latticeve_instance_types", "latticeve_vm_offerings", "latticeve_network_offerings", "latticeve_vms",
+		"latticeve_instance_types", "latticeve_vm_offerings", "latticeve_network_profiles", "latticeve_network_offerings", "latticeve_vms",
 		"latticeve_networks", "latticeve_vpcs", "latticeve_security_groups", "latticeve_volumes",
 		"latticeve_k3s_clusters", "latticeve_ssh_keys", "latticeve_instance_groups",
 		"latticeve_affinity_groups", "latticeve_autoscale_groups", "latticeve_isos",
@@ -67,6 +67,12 @@ func TestProviderRegistersResourcesAndDataSources(t *testing.T) {
 	}
 	if p.DataSourcesMap["latticeve_vm_offerings"].DeprecationMessage == "" {
 		t.Error("latticeve_vm_offerings must be marked deprecated in favor of latticeve_instance_types")
+	}
+	if p.ResourcesMap["latticeve_network_offering"].DeprecationMessage == "" {
+		t.Error("latticeve_network_offering must be marked deprecated in favor of latticeve_network_profile")
+	}
+	if p.DataSourcesMap["latticeve_network_offerings"].DeprecationMessage == "" {
+		t.Error("latticeve_network_offerings must be marked deprecated in favor of latticeve_network_profiles")
 	}
 	if _, ok := p.ResourcesMap["latticeve_template"].Schema["source_url"]; !ok {
 		t.Error("latticeve_template should expose source_url")

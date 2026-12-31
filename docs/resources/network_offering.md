@@ -3,16 +3,17 @@
 page_title: "latticeve_network_offering Resource - latticeve"
 subcategory: ""
 description: |-
-  Creates a LatticeVE network offering. Offerings are create-only through the current API.
+  Deprecated: use latticeve_network_profile instead. Creates a LatticeVE network offering.
 ---
 
 # latticeve_network_offering (Resource)
 
-Creates a LatticeVE network offering. Offerings are create-only through the current API.
+Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering.
 
 ## Example Usage
 
 ```terraform
+# Deprecated: use latticeve_network_profile instead.
 resource "latticeve_network_offering" "routed" {
   name          = "isolated-routed-v4"
   topology      = "routed"
