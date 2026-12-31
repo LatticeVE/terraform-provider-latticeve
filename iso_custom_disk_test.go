@@ -248,6 +248,28 @@ func TestISOSecondaryStorageAndCustomDiskVM(t *testing.T) {
 	if int64(createVMPayload["root_disk_bytes"].(float64)) != custom60GiB {
 		t.Fatalf("expected root_disk_bytes=%d, got %#v", custom60GiB, createVMPayload["root_disk_bytes"])
 	}
+	if got := dVM.Get("iso_id").(string); got != isoFileID {
+		t.Fatalf("expected configured iso_id=%s, got %s", isoFileID, got)
+	}
+	if got := dVM.Get("mounted_iso_id").(string); got != isoFileID {
+		t.Fatalf("expected mounted_iso_id=%s, got %s", isoFileID, got)
+	}
+	dTemplate := schema.TestResourceDataRaw(t, vmRes.Schema, map[string]any{
+		"project_id":  projectID,
+		"name":        "win-install",
+		"template_id": "77777777-7777-4777-8777-777777777777",
+		"offering_id": offeringID,
+	})
+	dTemplate.SetId(vmID)
+	if diags := vmRes.ReadContext(ctx, dTemplate, client); diags.HasError() {
+		t.Fatalf("read template VM with runtime-mounted ISO: %v", diags)
+	}
+	if got := dTemplate.Get("iso_id").(string); got != "" {
+		t.Fatalf("mounted ISO must not populate create-only iso_id, got %q", got)
+	}
+	if got := dTemplate.Get("mounted_iso_id").(string); got != isoFileID {
+		t.Fatalf("expected mounted_iso_id=%s, got %s", isoFileID, got)
+	}
 
 	// 4. Validator rejects unaligned root_disk_bytes.
 	if _, errs := validateRootDiskBytes(1000, "root_disk_bytes"); len(errs) == 0 {
