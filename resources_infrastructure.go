@@ -611,7 +611,7 @@ func networkProfileAttrs() []attrSpec {
 
 func resourceNetworkProfile() *schema.Resource {
 	res := newResource(resourceConfig{
-		description:   "Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.",
+		description:   "Deprecated: configure `topology`, `dhcp4_enabled`, `dhcp6_enabled`, and `ra_enabled` directly on `latticeve_network` instead. Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.",
 		attrs:         networkProfileAttrs(),
 		createPath:    projectOrGlobalPath("/api/v1/network-profiles", "/api/v1/projects/{project_id}/network-profiles"),
 		createWrapper: "network_profile",
@@ -620,6 +620,7 @@ func resourceNetworkProfile() *schema.Resource {
 		deleteNoop:    true,
 		importCustom:  projectScopedImport("network-profile"),
 	})
+	res.DeprecationMessage = "Deprecated: configure topology, dhcp4_enabled, dhcp6_enabled, and ra_enabled directly on latticeve_network instead."
 	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 		projectID := strings.TrimSpace(toString(d.Get("project_id")))
 		if projectID == "" {
@@ -657,7 +658,7 @@ func resourceNetworkOffering() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:   "Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering. Global offerings are create-only; project-private offerings support deletion when unused.",
+		description:   "Deprecated: configure `topology`, `dhcp4_enabled`, `dhcp6_enabled`, and `ra_enabled` directly on `latticeve_network` instead. Creates a LatticeVE network offering. Global offerings are create-only; project-private offerings support deletion when unused.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		createWrapper: "offering",
@@ -665,7 +666,7 @@ func resourceNetworkOffering() *schema.Resource {
 		readWrapper:   "offerings",
 		importCustom:  projectScopedImport("network-offering"),
 	})
-	res.DeprecationMessage = "Deprecated: use latticeve_network_profile instead."
+	res.DeprecationMessage = "Deprecated: configure topology, dhcp4_enabled, dhcp6_enabled, and ra_enabled directly on latticeve_network instead."
 	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 		projectID := strings.TrimSpace(toString(d.Get("project_id")))
 		if projectID == "" {

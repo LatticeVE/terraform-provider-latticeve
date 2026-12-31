@@ -68,16 +68,6 @@ resource "latticeve_instance_type" "small" {
   root_disk_bytes = 10737418240
 }
 
-resource "latticeve_network_profile" "l2" {
-  name          = "l2"
-  topology      = "l2"
-  ipv4_enabled  = true
-  ipv6_enabled  = false
-  dhcp4_enabled = true
-  dhcp6_enabled = false
-  ra_enabled    = false
-}
-
 resource "latticeve_ssh_key" "ops" {
   project_id = latticeve_project.demo.id
   name       = "ops"
@@ -87,16 +77,17 @@ resource "latticeve_vpc" "main" {
   project_id = latticeve_project.demo.id
   zone_id    = latticeve_zone.demo.id
   name       = "main"
-  cidr       = "10.10.0.0/24"
+  cidr       = "10.10.0.0/16"
 }
 
 resource "latticeve_network" "app" {
-  project_id  = latticeve_project.demo.id
-  zone_id     = latticeve_zone.demo.id
-  offering_id = latticeve_network_profile.l2.id
-  vpc_id      = latticeve_vpc.main.id
-  name        = "app"
-  ipv4_cidr   = "10.10.1.0/24"
+  project_id   = latticeve_project.demo.id
+  zone_id      = latticeve_zone.demo.id
+  vpc_id       = latticeve_vpc.main.id
+  name         = "app"
+  topology     = "routed"
+  ipv4_cidr    = "10.10.1.0/24"
+  ipv4_gateway = "10.10.1.1"
 }
 
 resource "latticeve_vm" "web" {

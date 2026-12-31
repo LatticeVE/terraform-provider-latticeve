@@ -250,8 +250,8 @@ func dataSourceVMOfferings() *schema.Resource {
 }
 
 func dataSourceNetworkProfiles() *schema.Resource {
-	return newListDataSource(listDataSourceConfig{
-		description: "Lists LatticeVE network profiles.",
+	ds := newListDataSource(listDataSourceConfig{
+		description: "Deprecated: network topology and DHCP/RA are now configured directly on `latticeve_network`. Lists LatticeVE network profiles.",
 		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global network profiles.")},
 		path:        projectOrGlobalPath("/api/v1/network-profiles", "/api/v1/projects/{project_id}/network-profiles"),
 		wrapper:     "network_profiles",
@@ -262,6 +262,8 @@ func dataSourceNetworkProfiles() *schema.Resource {
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
+	ds.DeprecationMessage = "Deprecated: network topology and DHCP/RA are now configured directly on latticeve_network."
+	return ds
 }
 
 func dataSourceNetworkOfferings() *schema.Resource {
@@ -315,7 +317,10 @@ func dataSourceNetworks() *schema.Resource {
 		wrapper:     "networks",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "zone_id"), field(kindString, "offering_id"),
-			field(kindString, "vpc_id"), field(kindString, "name"), field(kindString, "ipv4_cidr"), field(kindString, "ipv4_gateway"),
+			field(kindString, "vpc_id"), field(kindString, "name"), field(kindString, "topology"),
+			field(kindBool, "ipv4_enabled"), field(kindBool, "ipv6_enabled"),
+			field(kindBool, "dhcp4_enabled"), field(kindBool, "dhcp6_enabled"), field(kindBool, "ra_enabled"),
+			field(kindString, "ipv4_cidr"), field(kindString, "ipv4_gateway"),
 			field(kindString, "ipv6_prefix"), field(kindString, "ipv6_gateway"), field(kindString, "provider_network_id"),
 			field(kindString, "external_provider_network_id"), field(kindString, "snat_ip"), field(kindString, "state"),
 			field(kindInt, "desired_generation"), field(kindInt, "observed_generation"), field(kindString, "created_at"),

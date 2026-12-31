@@ -3,12 +3,12 @@
 page_title: "latticeve_network_profiles Data Source - latticeve"
 subcategory: ""
 description: |-
-  Lists LatticeVE network profiles.
+  Deprecated: network topology and DHCP/RA are now configured directly on latticeve_network. Lists LatticeVE network profiles.
 ---
 
 # latticeve_network_profiles (Data Source)
 
-Lists LatticeVE network profiles.
+Deprecated: network topology and DHCP/RA are now configured directly on `latticeve_network`. Lists LatticeVE network profiles.
 
 ## Example Usage
 
