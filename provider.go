@@ -93,6 +93,7 @@ func Provider() *schema.Provider {
 			"latticeve_zones":             dataSourceZones(),
 			"latticeve_hosts":             dataSourceHosts(),
 			"latticeve_storage_pools":     dataSourceStoragePools(),
+			"latticeve_secondary_storage": dataSourceSecondaryStorage(),
 			"latticeve_provider_networks": dataSourceProviderNetworks(),
 			"latticeve_templates":         dataSourceTemplates(),
 			"latticeve_instance_types":    dataSourceInstanceTypes(),
