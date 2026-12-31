@@ -365,7 +365,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	case r.Method == http.MethodPost && path == "/api/v1/vm-offerings":
+	case r.Method == http.MethodPost && (path == "/api/v1/instance-types" || path == "/api/v1/vm-offerings"):
 		body, ok := decodeBody(w, r, "name", "cpus", "memory_bytes", "root_disk_bytes")
 		if !ok {
 			return
@@ -379,12 +379,63 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.vmOfferings[id] = obj
 		m.mu.Unlock()
-		writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
-	case r.Method == http.MethodGet && path == "/api/v1/vm-offerings":
+		if path == "/api/v1/instance-types" {
+			writeJSON(w, http.StatusCreated, map[string]any{"instance_type": obj})
+		} else {
+			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
+		}
+	case r.Method == http.MethodGet && (path == "/api/v1/instance-types" || path == "/api/v1/vm-offerings"):
 		m.mu.Lock()
 		items := listValues(m.vmOfferings)
 		m.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		if path == "/api/v1/instance-types" {
+			writeJSON(w, http.StatusOK, map[string]any{"instance_types": items})
+		} else {
+			writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		}
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/instance-types") || strings.HasSuffix(path, "/vm-offerings")):
+		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
+		body, ok := decodeBody(w, r, "name", "cpus", "memory_bytes", "root_disk_bytes")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"], "cpus": body["cpus"], "memory_bytes": body["memory_bytes"],
+			"root_disk_bytes": body["root_disk_bytes"], "state": "enabled",
+			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+		}
+		m.vmOfferings[id] = obj
+		m.mu.Unlock()
+		if strings.HasSuffix(path, "/instance-types") {
+			writeJSON(w, http.StatusCreated, map[string]any{"instance_type": obj})
+		} else {
+			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
+		}
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/instance-types") || strings.HasSuffix(path, "/vm-offerings")):
+		m.mu.Lock()
+		items := listValues(m.vmOfferings)
+		m.mu.Unlock()
+		if strings.HasSuffix(path, "/instance-types") {
+			writeJSON(w, http.StatusOK, map[string]any{"instance_types": items})
+		} else {
+			writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		}
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && (strings.Contains(path, "/instance-types/") || strings.Contains(path, "/vm-offerings/")):
+		parts := strings.Split(path, "/")
+		id := parts[len(parts)-1]
+		m.mu.Lock()
+		_, ok := m.vmOfferings[id]
+		if ok {
+			delete(m.vmOfferings, id)
+		}
+		m.mu.Unlock()
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/ssh-keys"):
 		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
 		body, ok := decodeBody(w, r, "name", "public_key")
@@ -1553,6 +1604,21 @@ resource "latticeve_template" "test" {
   minimum_memory_bytes = 1073741824
 }
 
+resource "latticeve_instance_type" "primary" {
+  name            = "medium"
+  cpus            = 2
+  memory_bytes    = 2147483648
+  root_disk_bytes = 21474836480
+}
+
+resource "latticeve_instance_type" "project_private" {
+  project_id      = latticeve_project.test.id
+  name            = "proj-small"
+  cpus            = 1
+  memory_bytes    = 1073741824
+  root_disk_bytes = 10737418240
+}
+
 resource "latticeve_vm_offering" "test" {
   name            = "small"
   cpus            = 1
@@ -1686,8 +1752,12 @@ data "latticeve_templates" "all" {
   depends_on = [latticeve_template.test]
 }
 
+data "latticeve_instance_types" "all" {
+  depends_on = [latticeve_instance_type.primary, latticeve_instance_type.project_private, latticeve_vm_offering.test]
+}
+
 data "latticeve_vm_offerings" "all" {
-  depends_on = [latticeve_vm_offering.test]
+  depends_on = [latticeve_instance_type.primary, latticeve_instance_type.project_private, latticeve_vm_offering.test]
 }
 
 data "latticeve_ssh_keys" "all" {
@@ -1742,6 +1812,10 @@ output "data_storage_pool_path" {
 
 output "data_templates_count" {
   value = length(data.latticeve_templates.all.items)
+}
+
+output "data_instance_types_count" {
+  value = length(data.latticeve_instance_types.all.items)
 }
 
 output "data_vm_offerings_count" {
@@ -1845,7 +1919,8 @@ output "data_security_groups_count" {
 	expectOutput("data_storage_pools_count", 2)
 	expectOutput("data_storage_pool_path", "/var/lib/latticeve/pools/local-ssd")
 	expectOutput("data_templates_count", 1)
-	expectOutput("data_vm_offerings_count", 1)
+	expectOutput("data_instance_types_count", 3)
+	expectOutput("data_vm_offerings_count", 3)
 	expectOutput("data_ssh_keys_count", 1)
 	expectOutput("data_vpcs_count", 1)
 	expectOutput("data_networks_count", 1)
@@ -1934,6 +2009,21 @@ resource "latticeve_template" "test" {
   os_type              = "linux"
   minimum_cpus         = 1
   minimum_memory_bytes = 1073741824
+}
+
+resource "latticeve_instance_type" "primary" {
+  name            = "medium"
+  cpus            = 2
+  memory_bytes    = 2147483648
+  root_disk_bytes = 21474836480
+}
+
+resource "latticeve_instance_type" "project_private" {
+  project_id      = latticeve_project.test.id
+  name            = "proj-small"
+  cpus            = 1
+  memory_bytes    = 1073741824
+  root_disk_bytes = 10737418240
 }
 
 resource "latticeve_vm_offering" "test" {
@@ -2524,6 +2614,21 @@ resource "latticeve_template" "test" {
   minimum_memory_bytes = 1073741824
 }
 
+resource "latticeve_instance_type" "primary" {
+  name            = "medium"
+  cpus            = 2
+  memory_bytes    = 2147483648
+  root_disk_bytes = 21474836480
+}
+
+resource "latticeve_instance_type" "project_private" {
+  project_id      = latticeve_project.test.id
+  name            = "proj-small"
+  cpus            = 1
+  memory_bytes    = 1073741824
+  root_disk_bytes = 10737418240
+}
+
 resource "latticeve_vm_offering" "test" {
   name            = "small"
   cpus            = 1
@@ -2754,6 +2859,21 @@ resource "latticeve_template" "test" {
   os_type              = "linux"
   minimum_cpus         = 1
   minimum_memory_bytes = 1073741824
+}
+
+resource "latticeve_instance_type" "primary" {
+  name            = "medium"
+  cpus            = 2
+  memory_bytes    = 2147483648
+  root_disk_bytes = 21474836480
+}
+
+resource "latticeve_instance_type" "project_private" {
+  project_id      = latticeve_project.test.id
+  name            = "proj-small"
+  cpus            = 1
+  memory_bytes    = 1073741824
+  root_disk_bytes = 10737418240
 }
 
 resource "latticeve_vm_offering" "test" {

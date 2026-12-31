@@ -24,8 +24,8 @@ resource "latticeve_k3s_cluster" "demo" {
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
   template_id               = latticeve_template.ubuntu.id
-  control_plane_offering_id = latticeve_vm_offering.small.id
-  worker_offering_id        = latticeve_vm_offering.small.id
+  control_plane_offering_id = latticeve_instance_type.small.id
+  worker_offering_id        = latticeve_instance_type.small.id
   control_plane_count       = 1
   worker_count              = 2
   ssh_key_ids               = [latticeve_ssh_key.deploy.id]
@@ -51,8 +51,8 @@ resource "latticeve_k3s_cluster" "firecracker" {
   runtime                   = "firecracker"
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
-  control_plane_offering_id = latticeve_vm_offering.small.id
-  worker_offering_id        = latticeve_vm_offering.small.id
+  control_plane_offering_id = latticeve_instance_type.small.id
+  worker_offering_id        = latticeve_instance_type.small.id
   control_plane_count       = 1
   worker_count              = 2
 }
@@ -63,15 +63,16 @@ resource "latticeve_k3s_cluster" "firecracker" {
 
 ### Required
 
-- `control_plane_offering_id` (String) Control-plane VM offering UUID.
+- `control_plane_offering_id` (String) Control-plane instance type UUID.
 - `k3s_version` (String) k3s version, for example v1.32.3+k3s1.
 - `name` (String) Cluster name.
 - `network_id` (String) Project network UUID.
 - `project_id` (String) Project owning the cluster.
-- `worker_offering_id` (String) Worker VM offering UUID.
+- `worker_offering_id` (String) Worker instance type UUID.
 
 ### Optional
 
+- `architecture` (String) CPU architecture: amd64 or arm64. Inferred from template_id when provided.
 - `auto_upgrade_enabled` (Boolean) Enable automatic k3s patch upgrades.
 - `autoscale_enabled` (Boolean) Enable worker autoscaling.
 - `cni` (String) CNI: cilium or flannel.

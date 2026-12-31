@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 )
@@ -500,6 +502,52 @@ func resourceTemplate() *schema.Resource {
 	return res
 }
 
+func instanceTypeAttrs() []attrSpec {
+	return []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").optional().forceNew().skipCreate().desc("Project that owns a project-private instance type. Omit for a global instance type."),
+		field(kindString, "name").required().forceNew().desc("Instance type name."),
+		field(kindInt, "cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("vCPU count."),
+		field(kindInt, "memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Memory in bytes."),
+		field(kindInt, "root_disk_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Root disk size in bytes."),
+		field(kindString, "state").computed().desc("Instance type state."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+}
+
+func resourceInstanceType() *schema.Resource {
+	res := newResource(resourceConfig{
+		description:   "Creates a LatticeVE instance type (compute size). Global instance types are create-only; project-private instance types support deletion when unused.",
+		attrs:         instanceTypeAttrs(),
+		createPath:    projectOrGlobalPath("/api/v1/instance-types", "/api/v1/projects/{project_id}/instance-types"),
+		createWrapper: "instance_type",
+		readPath:      projectOrGlobalPath("/api/v1/instance-types", "/api/v1/projects/{project_id}/instance-types"),
+		readWrapper:   "instance_types",
+		deleteNoop:    true,
+		importCustom:  projectScopedImport("instance-type"),
+	})
+	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+		projectID := strings.TrimSpace(toString(d.Get("project_id")))
+		if projectID == "" {
+			d.SetId("")
+			return diag.Diagnostics{{
+				Severity: diag.Warning,
+				Summary:  "Global instance type removed from state only",
+				Detail:   "The LatticeVE API does not expose a delete operation for global instance types. The instance type remains in the controller.",
+			}}
+		}
+		client := meta.(*Client)
+		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/instance-types/" + url.PathEscape(d.Id())
+		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
+			return diag.FromErr(err)
+		}
+		d.SetId("")
+		return nil
+	}
+	return res
+}
+
 func resourceVMOffering() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
@@ -512,8 +560,8 @@ func resourceVMOffering() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
-		description:   "Creates a LatticeVE VM offering. Offerings are create-only through the current API.",
+	res := newResource(resourceConfig{
+		description:   "Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		createWrapper: "offering",
@@ -522,6 +570,8 @@ func resourceVMOffering() *schema.Resource {
 		deleteNoop:    true,
 		importCustom:  projectScopedImport("vm-offering"),
 	})
+	res.DeprecationMessage = "Deprecated: use latticeve_instance_type instead."
+	return res
 }
 
 func resourceNetworkOffering() *schema.Resource {

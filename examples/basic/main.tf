@@ -61,7 +61,7 @@ resource "latticeve_template" "ubuntu" {
   minimum_memory_bytes = 1073741824
 }
 
-resource "latticeve_vm_offering" "small" {
+resource "latticeve_instance_type" "small" {
   name            = "small"
   cpus            = 1
   memory_bytes    = 1073741824
@@ -103,7 +103,7 @@ resource "latticeve_vm" "web" {
   project_id      = latticeve_project.demo.id
   name            = "web"
   template_id     = latticeve_template.ubuntu.id
-  offering_id     = latticeve_vm_offering.small.id
+  offering_id     = latticeve_instance_type.small.id
   network_id      = latticeve_network.app.id
   storage_pool_id = latticeve_storage_pool.local.id
   ssh_key_ids     = [latticeve_ssh_key.ops.id]

@@ -3,16 +3,17 @@
 page_title: "latticeve_vm_offerings Data Source - latticeve"
 subcategory: ""
 description: |-
-  Lists LatticeVE VM offerings.
+  Deprecated: use latticeve_instance_types instead. Lists LatticeVE VM offerings.
 ---
 
 # latticeve_vm_offerings (Data Source)
 
-Lists LatticeVE VM offerings.
+Deprecated: use `latticeve_instance_types` instead. Lists LatticeVE VM offerings.
 
 ## Example Usage
 
 ```terraform
+# Deprecated: use data.latticeve_instance_types instead.
 # Global VM offerings
 data "latticeve_vm_offerings" "global" {}
 
