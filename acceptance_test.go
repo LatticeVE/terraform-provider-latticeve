@@ -325,7 +325,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"storage_pools": items})
 	case r.Method == http.MethodPost && path == "/api/v1/templates":
-		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "minimum_cpus", "minimum_memory_bytes", "source_url")
+		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "architecture", "minimum_cpus", "minimum_memory_bytes", "source_url")
 		if !ok {
 			return
 		}
@@ -333,11 +333,15 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if body["source_url"] != nil && toString(body["source_url"]) != "" {
 			state = "ready"
 		}
+		arch := toString(body["architecture"])
+		if arch == "" {
+			arch = "amd64"
+		}
 		m.mu.Lock()
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "name": body["name"], "image_ref": body["image_ref"], "os_type": body["os_type"],
-			"format": body["format"], "minimum_cpus": body["minimum_cpus"], "minimum_memory_bytes": body["minimum_memory_bytes"],
+			"format": body["format"], "architecture": arch, "minimum_cpus": body["minimum_cpus"], "minimum_memory_bytes": body["minimum_memory_bytes"],
 			"state": state, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
 		m.templates[id] = obj
@@ -829,7 +833,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/k3s-clusters"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
-		body, ok := decodeBody(w, r, "name", "network_id", "storage_pool_id", "runtime", "cni", "k3s_version", "template_id", "control_plane_offering_id", "worker_offering_id", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "ssh_authorized_keys", "ssh_key_ids")
+		body, ok := decodeBody(w, r, "name", "network_id", "storage_pool_id", "runtime", "architecture", "cni", "k3s_version", "template_id", "control_plane_offering_id", "worker_offering_id", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "ssh_authorized_keys", "ssh_key_ids")
 		if !ok {
 			return
 		}
@@ -839,7 +843,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"id": id, "project_id": projectID, "name": body["name"], "network_id": body["network_id"],
 			"k3s_version": body["k3s_version"], "template_id": body["template_id"],
 			"control_plane_offering_id": body["control_plane_offering_id"], "worker_offering_id": body["worker_offering_id"],
-			"runtime": "libvirt", "cni": "cilium", "control_plane_count": 1, "worker_count": 0,
+			"runtime": "libvirt", "architecture": "amd64", "cni": "cilium", "control_plane_count": 1, "worker_count": 0,
 			"autoscale_enabled": false, "min_workers": 0, "max_workers": 5, "scale_up_cpu_percent": 80,
 			"scale_down_cpu_percent": 25, "cooldown_seconds": 300,
 			"auto_upgrade_enabled": false, "upgrade_channel": "stable", "api_endpoint": "https://k3s.example.invalid:6443",
