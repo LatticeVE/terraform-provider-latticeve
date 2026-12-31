@@ -375,6 +375,7 @@ func resourceTemplate() *schema.Resource {
 		field(kindString, "image_ref").required().forceNew().validateWith(validateText(2048, true)).desc("Image reference."),
 		field(kindString, "os_type").required().forceNew().validateWith(validateText(128, true)).desc("Operating system type."),
 		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4."),
+		field(kindString, "architecture").optional().forceNew().defaultVal("amd64").validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64."),
 		field(kindInt, "minimum_cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs."),
 		field(kindInt, "minimum_memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),

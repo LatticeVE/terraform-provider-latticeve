@@ -205,6 +205,7 @@ func resourceK3sCluster() *schema.Resource {
 		field(kindString, "network_id").required().forceNew().desc("Project network UUID."),
 		field(kindString, "storage_pool_id").optional().forceNew().desc("Storage pool UUID."),
 		field(kindString, "runtime").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"libvirt", "firecracker"}, false)).desc("Runtime: libvirt or firecracker. Defaults from the template format."),
+		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64. Inferred from template_id when provided."),
 		field(kindString, "cni").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"cilium", "flannel"}, false)).desc("CNI: cilium or flannel."),
 		field(kindString, "k3s_version").required().desc("k3s version, for example v1.32.3+k3s1."),
 		field(kindString, "template_id").optional().computed().desc("Optional node template UUID. For Firecracker clusters, omit to auto-resolve the ready official image matching k3s_version; update in-place alongside k3s_version during rolling upgrades."),
