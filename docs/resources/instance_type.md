@@ -3,12 +3,12 @@
 page_title: "latticeve_instance_type Resource - latticeve"
 subcategory: ""
 description: |-
-  Creates a LatticeVE instance type (compute size). Global instance types are create-only; project-private instance types support deletion when unused.
+  Manages a LatticeVE instance type (compute size). Both global and project-private instance types support deletion when unused.
 ---
 
 # latticeve_instance_type (Resource)
 
-Creates a LatticeVE instance type (compute size). Global instance types are create-only; project-private instance types support deletion when unused.
+Manages a LatticeVE instance type (compute size). Both global and project-private instance types support deletion when unused.
 
 ## Example Usage
 
