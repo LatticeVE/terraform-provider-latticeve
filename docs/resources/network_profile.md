@@ -3,16 +3,17 @@
 page_title: "latticeve_network_profile Resource - latticeve"
 subcategory: ""
 description: |-
-  Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.
+  Deprecated: configure topology, dhcp4_enabled, dhcp6_enabled, and ra_enabled directly on latticeve_network instead. Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.
 ---
 
 # latticeve_network_profile (Resource)
 
-Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.
+Deprecated: configure `topology`, `dhcp4_enabled`, `dhcp6_enabled`, and `ra_enabled` directly on `latticeve_network` instead. Creates a LatticeVE network profile (topology and IP/DHCP capabilities). Global network profiles are create-only; project-private network profiles support deletion when unused.
 
 ## Example Usage
 
 ```terraform
+# Deprecated: configure topology, dhcp4_enabled, dhcp6_enabled, and ra_enabled directly on latticeve_network instead.
 resource "latticeve_network_profile" "routed" {
   name          = "isolated-routed-v4"
   topology      = "routed"

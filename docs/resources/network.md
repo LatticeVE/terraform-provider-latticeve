@@ -3,37 +3,41 @@
 page_title: "latticeve_network Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE project network. Routed networks must belong to a VPC (vpc_id is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
+  Manages a LatticeVE project network. Configure topology (routed or l2) and DHCP/RA options directly on the network without a separate network profile. Routed networks must belong to a VPC (vpc_id is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
 ---
 
 # latticeve_network (Resource)
 
-Manages a LatticeVE project network. Routed networks must belong to a VPC (`vpc_id` is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
+Manages a LatticeVE project network. Configure `topology` (`routed` or `l2`) and DHCP/RA options directly on the network without a separate network profile. Routed networks must belong to a VPC (`vpc_id` is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
 
 ## Example Usage
 
 ```terraform
-# Routed subnet inside a VPC (vpc_id is required for routed profiles;
+# Routed dual-stack subnet inside a VPC (topology defaults to "routed" when vpc_id is set;
 # configure outbound SNAT via external_provider_network_id on latticeve_vpc).
 resource "latticeve_network" "app" {
-  project_id   = latticeve_project.example.id
-  zone_id      = latticeve_zone.example.id
-  offering_id  = latticeve_network_profile.routed.id
-  vpc_id       = latticeve_vpc.main.id
-  name         = "app-subnet"
-  ipv4_cidr    = "10.20.1.0/24"
-  ipv4_gateway = "10.20.1.1"
-  ipv6_prefix  = "fd00:20:1::/64"
-  ipv6_gateway = "fd00:20:1::1"
+  project_id    = latticeve_project.example.id
+  zone_id       = latticeve_zone.example.id
+  vpc_id        = latticeve_vpc.main.id
+  name          = "app-subnet"
+  topology      = "routed"
+  dhcp4_enabled = true
+  dhcp6_enabled = true
+  ra_enabled    = true
+  ipv4_cidr     = "10.20.1.0/24"
+  ipv4_gateway  = "10.20.1.1"
+  ipv6_prefix   = "fd00:20:1::/64"
+  ipv6_gateway  = "fd00:20:1::1"
 }
 
-# Standalone provider-backed L2 bridge network (no VPC).
+# Direct LAN/VLAN L2 bridge network (no VPC; dhcp4_enabled defaults to false so your
+# external router/firewall DHCP serves IPs on the physical VLAN).
 resource "latticeve_network" "lan" {
   project_id          = latticeve_project.example.id
   zone_id             = latticeve_zone.example.id
-  offering_id         = latticeve_network_profile.l2.id
   provider_network_id = latticeve_provider_network.example.id
   name                = "lan-l2"
+  topology            = "l2"
   ipv4_cidr           = "192.168.1.0/24"
   ipv4_gateway        = "192.168.1.1"
 }
@@ -45,25 +49,31 @@ resource "latticeve_network" "lan" {
 ### Required
 
 - `name` (String) Network name.
-- `offering_id` (String) Network profile UUID.
 - `project_id` (String) Project owning the network.
 - `zone_id` (String) Zone UUID.
 
 ### Optional
 
+- `dhcp4_enabled` (Boolean) Enable OVN DHCPv4. Defaults to true for VPC subnets and isolated L2 networks with ipv4_cidr, and false for provider-bound L2 bridges (so an external router/DHCP server serves IPs).
+- `dhcp6_enabled` (Boolean) Enable OVN DHCPv6. Defaults to true for VPC subnets and isolated L2 networks with ipv6_prefix, and false for provider-bound L2 bridges.
 - `external_provider_network_id` (String, Deprecated) Deprecated: configure external_provider_network_id on the parent VPC instead.
 - `ipv4_cidr` (String) IPv4 CIDR.
 - `ipv4_gateway` (String) IPv4 gateway.
 - `ipv6_gateway` (String) IPv6 gateway.
 - `ipv6_prefix` (String) IPv6 /64 prefix.
-- `provider_network_id` (String) Provider network UUID for direct L2 bridge networks (L2 offerings only).
-- `vpc_id` (String) Parent VPC UUID. Required for routed network profiles; forbidden for L2 profiles.
+- `offering_id` (String, Deprecated) Optional legacy network profile UUID. Omit to configure topology and DHCP/RA directly on the network.
+- `provider_network_id` (String) Provider network UUID for direct L2 bridge networks (l2 topology only).
+- `ra_enabled` (Boolean) Enable IPv6 Router Advertisements. Defaults to true for routed networks with ipv6_prefix, and false otherwise.
+- `topology` (String) Network topology: routed (requires vpc_id) or l2 (direct provider bridge or isolated switch). Defaults to routed when vpc_id is set, or l2 otherwise.
+- `vpc_id` (String) Parent VPC UUID. Required for routed networks; forbidden for L2 networks.
 
 ### Read-Only
 
 - `created_at` (String) Creation timestamp.
 - `desired_generation` (Number) Desired state generation.
 - `id` (String) LatticeVE resource UUID.
+- `ipv4_enabled` (Boolean) Whether IPv4 addressing is configured on this network.
+- `ipv6_enabled` (Boolean) Whether IPv6 addressing is configured on this network.
 - `observed_generation` (Number) Observed state generation.
 - `snat_ip` (String) SNAT IP (legacy standalone routed networks only; VPC SNAT IPs are exposed on latticeve_vpc).
 - `state` (String) Network state.
