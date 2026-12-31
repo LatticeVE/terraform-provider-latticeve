@@ -43,6 +43,7 @@ data "latticeve_templates" "project" {
 
 Read-Only:
 
+- `architecture` (String)
 - `cilium_version` (String)
 - `created_at` (String)
 - `format` (String)
@@ -59,5 +60,6 @@ Read-Only:
 - `project_id` (String)
 - `raw_sha256` (String)
 - `raw_size_bytes` (Number)
+- `source_vm_id` (String)
 - `state` (String)
 - `updated_at` (String)

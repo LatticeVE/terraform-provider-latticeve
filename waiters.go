@@ -136,6 +136,25 @@ func waitForTemplateReady(ctx context.Context, client *Client, d *schema.Resourc
 	})
 }
 
+func waitForISOReady(ctx context.Context, client *Client, d *schema.ResourceData) (map[string]any, error) {
+	return waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/isos", d), "isos", d.Id(), func(obj map[string]any) (bool, error) {
+		switch toString(obj["state"]) {
+		case "preparing", "":
+			return false, nil
+		case "ready":
+			return true, nil
+		case "error":
+			detail := toString(obj["import_error"])
+			if detail == "" {
+				detail = "the controller reported an unspecified ISO import error"
+			}
+			return true, fmt.Errorf("ISO import failed: %s", detail)
+		default:
+			return true, nil
+		}
+	})
+}
+
 func waitForVolumeSettled(ctx context.Context, client *Client, d *schema.ResourceData) (map[string]any, error) {
 	return waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/volumes", d), "volumes", d.Id(), func(obj map[string]any) (bool, error) {
 		switch toString(obj["state"]) {

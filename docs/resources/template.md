@@ -69,6 +69,7 @@ resource "latticeve_template" "firecracker_k3s" {
 - `official_k3s` (Boolean) True for templates managed from the official LatticeVE K3s image catalog.
 - `raw_sha256` (String) Imported raw image SHA-256.
 - `raw_size_bytes` (Number) Imported raw image size.
+- `source_vm_id` (String) Source VM UUID if this template was exported from a stopped instance.
 - `state` (String) Template state.
 - `updated_at` (String) Update timestamp.
 

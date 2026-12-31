@@ -39,14 +39,19 @@ data "latticeve_isos" "all" {
 
 Read-Only:
 
+- `architecture` (String)
 - `attached_vm_id` (String)
 - `bootable` (Boolean)
 - `created_at` (String)
 - `id` (String)
+- `import_error` (String)
+- `importing` (Boolean)
 - `name` (String)
 - `os_type` (String)
 - `project_id` (String)
+- `raw_sha256` (String)
 - `size_bytes` (Number)
 - `state` (String)
+- `stored` (Boolean)
 - `updated_at` (String)
 - `url` (String)

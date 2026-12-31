@@ -3,12 +3,12 @@
 page_title: "latticeve_iso Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE ISO and its optional instance attachment.
+  Manages a LatticeVE ISO stored in Secondary Storage (via HTTPS source_url or local image_file) or referenced by legacy url, and its optional instance attachment.
 ---
 
 # latticeve_iso (Resource)
 
-Manages a LatticeVE ISO and its optional instance attachment.
+Manages a LatticeVE ISO stored in Secondary Storage (via HTTPS `source_url` or local `image_file`) or referenced by legacy `url`, and its optional instance attachment.
 
 ## Example Usage
 
@@ -30,13 +30,17 @@ resource "latticeve_iso" "installer" {
 
 - `name` (String) ISO name.
 - `project_id` (String) Project owning the ISO.
-- `url` (String) ISO URL.
 
 ### Optional
 
+- `architecture` (String) CPU architecture: amd64 or arm64.
 - `bootable` (Boolean) Whether the ISO is bootable.
+- `image_file` (String) Optional local .iso file inside the provider working directory to stream into Secondary Storage.
 - `os_type` (String) Operating system type.
 - `size_bytes` (Number) ISO size in bytes.
+- `source_sha256` (String) Optional expected 64-character hex SHA-256 checksum for source_url.
+- `source_url` (String, Sensitive) Public HTTPS URL to download and verify into Secondary Storage.
+- `url` (String) Legacy external ISO URL (not cached in Secondary Storage). Omit when using source_url or image_file.
 - `vm_id` (String) Optional VM UUID to attach this ISO to.
 
 ### Read-Only
@@ -44,7 +48,11 @@ resource "latticeve_iso" "installer" {
 - `attached_vm_id` (String) VM UUID the ISO is attached to.
 - `created_at` (String) Creation timestamp.
 - `id` (String) LatticeVE resource UUID.
+- `import_error` (String) Bounded error message from a failed ISO import.
+- `importing` (Boolean) Whether an asynchronous URL import is currently in progress.
+- `raw_sha256` (String) Verified SHA-256 digest of the ISO stored in Secondary Storage.
 - `state` (String) ISO state.
+- `stored` (Boolean) Whether the ISO image bytes are stored in Secondary Storage.
 - `updated_at` (String) Update timestamp.
 
 ## Import
