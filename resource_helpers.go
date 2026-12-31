@@ -25,26 +25,26 @@ const (
 )
 
 type attrSpec struct {
-	tf            string
-	json          string
-	kind          fieldKind
-	reqFlag       bool
-	optFlag       bool
-	compFlag      bool
-	replaceFlag   bool
-	sensFlag      bool
-	writeOnlyFlag bool
-	noSend        bool
-	noCreate      bool
-	noUpdate      bool
+	tf                 string
+	json               string
+	kind               fieldKind
+	reqFlag            bool
+	optFlag            bool
+	compFlag           bool
+	replaceFlag        bool
+	sensFlag           bool
+	writeOnlyFlag      bool
+	noSend             bool
+	noCreate           bool
+	noUpdate           bool
 	noSet              bool
 	clearIfMissingFlag bool
 	objFlag            bool
-	description   string
-	defVal        any
-	maxItems      int
-	elemFields    []attrSpec
-	validate      schema.SchemaValidateFunc
+	description        string
+	defVal             any
+	maxItems           int
+	elemFields         []attrSpec
+	validate           schema.SchemaValidateFunc
 }
 
 func field(kind fieldKind, name string) attrSpec {
@@ -83,9 +83,9 @@ func (a attrSpec) validateWith(fn schema.SchemaValidateFunc) attrSpec {
 }
 func (a attrSpec) inputOnly() attrSpec      { a.noSet = true; return a }
 func (a attrSpec) clearIfMissing() attrSpec { a.clearIfMissingFlag = true; return a }
-func (a attrSpec) notSent() attrSpec    { a.noSend = true; return a }
-func (a attrSpec) skipCreate() attrSpec { a.noCreate = true; return a }
-func (a attrSpec) skipUpdate() attrSpec { a.noUpdate = true; return a }
+func (a attrSpec) notSent() attrSpec        { a.noSend = true; return a }
+func (a attrSpec) skipCreate() attrSpec     { a.noCreate = true; return a }
+func (a attrSpec) skipUpdate() attrSpec     { a.noUpdate = true; return a }
 
 func (a attrSpec) jsonField() string {
 	if a.json != "" {

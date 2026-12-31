@@ -269,7 +269,7 @@ func resourceK3sCluster() *schema.Resource {
 			}
 			return waitForSingleDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d), "cluster", d.Id())
 		},
-		importFields:  []string{"project_id"},
+		importFields: []string{"project_id"},
 	})
 	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
 		if toString(d.Get("runtime")) == "firecracker" {
