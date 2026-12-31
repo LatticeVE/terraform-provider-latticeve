@@ -372,6 +372,13 @@ func validateRedirectURL(i interface{}, k string) ([]string, []error) {
 }
 
 func validateISOURL(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(string)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected a string", k)}
+	}
+	if strings.TrimSpace(value) == "" {
+		return nil, nil
+	}
 	parsed, errs := parseURLField(i, k)
 	if errs != nil {
 		return nil, errs

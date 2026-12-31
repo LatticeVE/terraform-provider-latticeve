@@ -16,9 +16,16 @@ func resourceVM() *schema.Resource {
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the VM."),
 		field(kindString, "name").required().forceNew().desc("VM name."),
 		field(kindString, "template_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot template UUID. Mutually exclusive with iso_id."),
-		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id."),
+		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").inputOnly().desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id."),
+		field(kindString, "mounted_iso_id").computed().jsonName("iso_id").desc("Currently mounted CD-ROM ISO UUID, if any. This reflects runtime attachment/detachment and does not trigger replacement."),
 		field(kindString, "offering_id").required().forceNew().desc("Instance type UUID."),
 		field(kindInt, "root_disk_bytes").optional().computed().forceNew().validateWith(validateRootDiskBytes).desc("Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes."),
+		field(kindListObject, "data_disk").jsonName("data_disks").optional().forceNew().max(8).inputOnly().elem(
+			field(kindString, "name").optional().forceNew().validateWith(validateText(128, false)).desc("Optional volume name (defaults to <vm-name>-disk-<index>)."),
+			field(kindInt, "size_bytes").required().forceNew().validateWith(validateVolumeSize).desc("Data disk size in bytes (minimum 1 GiB, 512-byte aligned)."),
+			field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "qcow2"}, false)).desc("Disk format: raw or qcow2 (Firecracker requires raw)."),
+			field(kindString, "storage_pool_id").optional().forceNew().validateWith(validateUUIDString).desc("Optional storage pool UUID (defaults to the VM storage pool)."),
+		).desc("Optional additional data disks provisioned as attached project volumes (vdb-vdi) on initial launch."),
 		field(kindString, "network_id").optional().forceNew().desc("Project network UUID."),
 		field(kindString, "storage_pool_id").optional().computed().forceNew().desc("Storage pool UUID. Omit for automatic placement."),
 		field(kindString, "cloud_init_user_data").optional().forceNew().sensitive().desc("Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew."),
@@ -537,7 +544,7 @@ func resourceISO() *schema.Resource {
 		field(kindBool, "stored").computed().desc("Whether the ISO image bytes are stored in Secondary Storage."),
 		field(kindBool, "importing").computed().desc("Whether an asynchronous URL import is currently in progress."),
 		field(kindString, "import_error").computed().desc("Bounded error message from a failed ISO import."),
-		field(kindString, "vm_id").optional().skipCreate().desc("Optional VM UUID to attach this ISO to."),
+		field(kindString, "vm_id").optional().skipCreate().desc("Optional VM UUID to attach this stored ISO to. Legacy URL-only ISOs cannot be attached."),
 		field(kindString, "attached_vm_id").computed().desc("VM UUID the ISO is attached to."),
 		field(kindString, "state").computed().desc("ISO state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
@@ -553,6 +560,9 @@ func resourceISO() *schema.Resource {
 			legacyURL := strings.TrimSpace(toString(d.Get("url")))
 			if imageFile == "" && sourceURL == "" && legacyURL == "" {
 				return fmt.Errorf("one of url, source_url, or image_file must be set when creating an ISO")
+			}
+			if legacyURL != "" && desiredVM != "" {
+				return fmt.Errorf("legacy URL-only ISOs cannot be attached; use source_url or image_file")
 			}
 			var image *os.File
 			var imageInfo os.FileInfo

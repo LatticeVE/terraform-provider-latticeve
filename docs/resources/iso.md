@@ -41,7 +41,7 @@ resource "latticeve_iso" "installer" {
 - `source_sha256` (String) Optional expected 64-character hex SHA-256 checksum for source_url.
 - `source_url` (String, Sensitive) Public HTTPS URL to download and verify into Secondary Storage.
 - `url` (String) Legacy external ISO URL (not cached in Secondary Storage). Omit when using source_url or image_file.
-- `vm_id` (String) Optional VM UUID to attach this ISO to.
+- `vm_id` (String) Optional VM UUID to attach this stored ISO to. Legacy URL-only ISOs cannot be attached.
 
 ### Read-Only
 

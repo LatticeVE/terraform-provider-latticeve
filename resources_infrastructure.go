@@ -562,16 +562,33 @@ func resourceVMOffering() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:   "Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering.",
+		description:   "Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering. Global offerings are create-only; project-private offerings support deletion when unused.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		createWrapper: "offering",
 		readPath:      projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		readWrapper:   "offerings",
-		deleteNoop:    true,
 		importCustom:  projectScopedImport("vm-offering"),
 	})
 	res.DeprecationMessage = "Deprecated: use latticeve_instance_type instead."
+	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+		projectID := strings.TrimSpace(toString(d.Get("project_id")))
+		if projectID == "" {
+			d.SetId("")
+			return diag.Diagnostics{{
+				Severity: diag.Warning,
+				Summary:  "Global VM offering removed from state only",
+				Detail:   "The LatticeVE API does not expose a delete operation for global VM offerings. The offering remains in the controller.",
+			}}
+		}
+		client := meta.(*Client)
+		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/vm-offerings/" + url.PathEscape(d.Id())
+		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
+			return diag.FromErr(err)
+		}
+		d.SetId("")
+		return nil
+	}
 	return res
 }
 
@@ -640,16 +657,33 @@ func resourceNetworkOffering() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:   "Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering.",
+		description:   "Deprecated: use `latticeve_network_profile` instead. Creates a LatticeVE network offering. Global offerings are create-only; project-private offerings support deletion when unused.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		createWrapper: "offering",
 		readPath:      projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		readWrapper:   "offerings",
-		deleteNoop:    true,
 		importCustom:  projectScopedImport("network-offering"),
 	})
 	res.DeprecationMessage = "Deprecated: use latticeve_network_profile instead."
+	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+		projectID := strings.TrimSpace(toString(d.Get("project_id")))
+		if projectID == "" {
+			d.SetId("")
+			return diag.Diagnostics{{
+				Severity: diag.Warning,
+				Summary:  "Global network offering removed from state only",
+				Detail:   "The LatticeVE API does not expose a delete operation for global network offerings. The offering remains in the controller.",
+			}}
+		}
+		client := meta.(*Client)
+		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/network-offerings/" + url.PathEscape(d.Id())
+		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
+			return diag.FromErr(err)
+		}
+		d.SetId("")
+		return nil
+	}
 	return res
 }
 

@@ -40,6 +40,7 @@ data "latticeve_k3s_clusters" "all" {
 Read-Only:
 
 - `api_endpoint` (String)
+- `architecture` (String)
 - `auto_upgrade_enabled` (Boolean)
 - `autoscale_enabled` (Boolean)
 - `cni` (String)
