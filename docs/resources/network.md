@@ -3,27 +3,39 @@
 page_title: "latticeve_network Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE project network.
+  Manages a LatticeVE project network. Routed networks must belong to a VPC (vpc_id is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
 ---
 
 # latticeve_network (Resource)
 
-Manages a LatticeVE project network.
+Manages a LatticeVE project network. Routed networks must belong to a VPC (`vpc_id` is required); L2 networks (provider-bound or isolated) remain standalone without a VPC.
 
 ## Example Usage
 
 ```terraform
+# Routed subnet inside a VPC (vpc_id is required for routed offerings;
+# configure outbound SNAT via external_provider_network_id on latticeve_vpc).
 resource "latticeve_network" "app" {
-  project_id                   = latticeve_project.example.id
-  zone_id                      = latticeve_zone.example.id
-  offering_id                  = latticeve_network_offering.routed.id
-  vpc_id                       = latticeve_vpc.main.id
-  name                         = "app-subnet"
-  ipv4_cidr                    = "10.20.1.0/24"
-  ipv4_gateway                 = "10.20.1.1"
-  ipv6_prefix                  = "fd00:20:1::/64"
-  ipv6_gateway                 = "fd00:20:1::1"
-  external_provider_network_id = latticeve_provider_network.example.id
+  project_id   = latticeve_project.example.id
+  zone_id      = latticeve_zone.example.id
+  offering_id  = latticeve_network_offering.routed.id
+  vpc_id       = latticeve_vpc.main.id
+  name         = "app-subnet"
+  ipv4_cidr    = "10.20.1.0/24"
+  ipv4_gateway = "10.20.1.1"
+  ipv6_prefix  = "fd00:20:1::/64"
+  ipv6_gateway = "fd00:20:1::1"
+}
+
+# Standalone provider-backed L2 bridge network (no VPC).
+resource "latticeve_network" "lan" {
+  project_id          = latticeve_project.example.id
+  zone_id             = latticeve_zone.example.id
+  offering_id         = latticeve_network_offering.l2.id
+  provider_network_id = latticeve_provider_network.example.id
+  name                = "lan-l2"
+  ipv4_cidr           = "192.168.1.0/24"
+  ipv4_gateway        = "192.168.1.1"
 }
 ```
 
@@ -39,13 +51,13 @@ resource "latticeve_network" "app" {
 
 ### Optional
 
-- `external_provider_network_id` (String) External provider network UUID for SNAT.
+- `external_provider_network_id` (String, Deprecated) Deprecated: configure external_provider_network_id on the parent VPC instead.
 - `ipv4_cidr` (String) IPv4 CIDR.
 - `ipv4_gateway` (String) IPv4 gateway.
 - `ipv6_gateway` (String) IPv6 gateway.
 - `ipv6_prefix` (String) IPv6 /64 prefix.
-- `provider_network_id` (String) Provider network UUID.
-- `vpc_id` (String) Parent VPC UUID.
+- `provider_network_id` (String) Provider network UUID for direct L2 bridge networks (L2 offerings only).
+- `vpc_id` (String) Parent VPC UUID. Required for routed network offerings; forbidden for L2 offerings.
 
 ### Read-Only
 
@@ -53,7 +65,7 @@ resource "latticeve_network" "app" {
 - `desired_generation` (Number) Desired state generation.
 - `id` (String) LatticeVE resource UUID.
 - `observed_generation` (Number) Observed state generation.
-- `snat_ip` (String) SNAT IP.
+- `snat_ip` (String) SNAT IP (legacy standalone routed networks only; VPC SNAT IPs are exposed on latticeve_vpc).
 - `state` (String) Network state.
 
 ## Import
