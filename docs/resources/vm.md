@@ -43,6 +43,7 @@ resource "latticeve_vm" "web" {
 ### Optional
 
 - `cloud_init_user_data` (String, Sensitive) Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew.
+- `data_disk` (Block List, Max: 8) Optional additional data disks provisioned as attached project volumes (vdb-vdi) on initial launch. (see [below for nested schema](#nestedblock--data_disk))
 - `iso_id` (String) Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id.
 - `network_id` (String) Project network UUID.
 - `root_disk_bytes` (Number) Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes.
@@ -71,6 +72,19 @@ resource "latticeve_vm" "web" {
 - `root_disk_id` (String) Root disk UUID.
 - `runtime` (String) VM runtime: libvirt or firecracker.
 - `state` (String) VM state.
+
+<a id="nestedblock--data_disk"></a>
+### Nested Schema for `data_disk`
+
+Required:
+
+- `size_bytes` (Number) Data disk size in bytes (minimum 1 GiB, 512-byte aligned).
+
+Optional:
+
+- `format` (String) Disk format: raw or qcow2 (Firecracker requires raw).
+- `name` (String) Optional volume name (defaults to <vm-name>-disk-<index>).
+- `storage_pool_id` (String) Optional storage pool UUID (defaults to the VM storage pool).
 
 ## Import
 

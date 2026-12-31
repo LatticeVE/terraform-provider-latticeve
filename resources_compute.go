@@ -20,6 +20,12 @@ func resourceVM() *schema.Resource {
 		field(kindString, "mounted_iso_id").computed().jsonName("iso_id").desc("Currently mounted CD-ROM ISO UUID, if any. This reflects runtime attachment/detachment and does not trigger replacement."),
 		field(kindString, "offering_id").required().forceNew().desc("Instance type UUID."),
 		field(kindInt, "root_disk_bytes").optional().computed().forceNew().validateWith(validateRootDiskBytes).desc("Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes."),
+		field(kindListObject, "data_disk").jsonName("data_disks").optional().forceNew().max(8).inputOnly().elem(
+			field(kindString, "name").optional().forceNew().validateWith(validateText(128, false)).desc("Optional volume name (defaults to <vm-name>-disk-<index>)."),
+			field(kindInt, "size_bytes").required().forceNew().validateWith(validateVolumeSize).desc("Data disk size in bytes (minimum 1 GiB, 512-byte aligned)."),
+			field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "qcow2"}, false)).desc("Disk format: raw or qcow2 (Firecracker requires raw)."),
+			field(kindString, "storage_pool_id").optional().forceNew().validateWith(validateUUIDString).desc("Optional storage pool UUID (defaults to the VM storage pool)."),
+		).desc("Optional additional data disks provisioned as attached project volumes (vdb-vdi) on initial launch."),
 		field(kindString, "network_id").optional().forceNew().desc("Project network UUID."),
 		field(kindString, "storage_pool_id").optional().computed().forceNew().desc("Storage pool UUID. Omit for automatic placement."),
 		field(kindString, "cloud_init_user_data").optional().forceNew().sensitive().desc("Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew."),

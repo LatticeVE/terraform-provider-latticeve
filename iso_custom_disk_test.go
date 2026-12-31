@@ -226,15 +226,23 @@ func TestISOSecondaryStorageAndCustomDiskVM(t *testing.T) {
 		t.Fatalf("expected URL ISO ready, got id=%s state=%s", dURL.Id(), dURL.Get("state"))
 	}
 
-	// 3. VM from iso_id with custom 60 GiB root_disk_bytes.
+	// 3. VM from iso_id with custom 60 GiB root_disk_bytes and an additional 20 GiB data_disk.
 	vmRes := resourceVM()
 	const custom60GiB = 60 * 1024 * 1024 * 1024
+	const data20GiB = 20 * 1024 * 1024 * 1024
 	dVM := schema.TestResourceDataRaw(t, vmRes.Schema, map[string]any{
 		"project_id":      projectID,
 		"name":            "win-install",
 		"iso_id":          isoFileID,
 		"offering_id":     offeringID,
 		"root_disk_bytes": custom60GiB,
+		"data_disk": []any{
+			map[string]any{
+				"name":       "win-data",
+				"size_bytes": data20GiB,
+				"format":     "qcow2",
+			},
+		},
 	})
 	if diags := vmRes.CreateContext(ctx, dVM, client); diags.HasError() {
 		t.Fatalf("create VM with iso_id failed: %v", diags)
@@ -247,6 +255,14 @@ func TestISOSecondaryStorageAndCustomDiskVM(t *testing.T) {
 	}
 	if int64(createVMPayload["root_disk_bytes"].(float64)) != custom60GiB {
 		t.Fatalf("expected root_disk_bytes=%d, got %#v", custom60GiB, createVMPayload["root_disk_bytes"])
+	}
+	rawDisks, ok := createVMPayload["data_disks"].([]any)
+	if !ok || len(rawDisks) != 1 {
+		t.Fatalf("expected 1 data_disks entry in VM payload, got %#v", createVMPayload["data_disks"])
+	}
+	disk0 := rawDisks[0].(map[string]any)
+	if disk0["name"] != "win-data" || disk0["format"] != "qcow2" || int64(disk0["size_bytes"].(float64)) != data20GiB {
+		t.Fatalf("unexpected data_disks[0]: %#v", disk0)
 	}
 	if got := dVM.Get("iso_id").(string); got != isoFileID {
 		t.Fatalf("expected configured iso_id=%s, got %s", isoFileID, got)
