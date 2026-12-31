@@ -13,12 +13,12 @@ Manages a LatticeVE project network. Routed networks must belong to a VPC (`vpc_
 ## Example Usage
 
 ```terraform
-# Routed subnet inside a VPC (vpc_id is required for routed offerings;
+# Routed subnet inside a VPC (vpc_id is required for routed profiles;
 # configure outbound SNAT via external_provider_network_id on latticeve_vpc).
 resource "latticeve_network" "app" {
   project_id   = latticeve_project.example.id
   zone_id      = latticeve_zone.example.id
-  offering_id  = latticeve_network_offering.routed.id
+  offering_id  = latticeve_network_profile.routed.id
   vpc_id       = latticeve_vpc.main.id
   name         = "app-subnet"
   ipv4_cidr    = "10.20.1.0/24"
@@ -31,7 +31,7 @@ resource "latticeve_network" "app" {
 resource "latticeve_network" "lan" {
   project_id          = latticeve_project.example.id
   zone_id             = latticeve_zone.example.id
-  offering_id         = latticeve_network_offering.l2.id
+  offering_id         = latticeve_network_profile.l2.id
   provider_network_id = latticeve_provider_network.example.id
   name                = "lan-l2"
   ipv4_cidr           = "192.168.1.0/24"
@@ -45,7 +45,7 @@ resource "latticeve_network" "lan" {
 ### Required
 
 - `name` (String) Network name.
-- `offering_id` (String) Network offering UUID.
+- `offering_id` (String) Network profile UUID.
 - `project_id` (String) Project owning the network.
 - `zone_id` (String) Zone UUID.
 
@@ -57,7 +57,7 @@ resource "latticeve_network" "lan" {
 - `ipv6_gateway` (String) IPv6 gateway.
 - `ipv6_prefix` (String) IPv6 /64 prefix.
 - `provider_network_id` (String) Provider network UUID for direct L2 bridge networks (L2 offerings only).
-- `vpc_id` (String) Parent VPC UUID. Required for routed network offerings; forbidden for L2 offerings.
+- `vpc_id` (String) Parent VPC UUID. Required for routed network profiles; forbidden for L2 profiles.
 
 ### Read-Only
 

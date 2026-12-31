@@ -810,7 +810,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		obj["state"] = body["state"]
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"provider_network": obj})
-	case r.Method == http.MethodPost && path == "/api/v1/network-offerings":
+	case r.Method == http.MethodPost && (path == "/api/v1/network-profiles" || path == "/api/v1/network-offerings"):
 		body, ok := decodeBody(w, r, "name", "topology", "ipv4_enabled", "ipv6_enabled", "dhcp4_enabled", "dhcp6_enabled", "ra_enabled")
 		if !ok {
 			return
@@ -824,12 +824,63 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.networkOfferings[id] = obj
 		m.mu.Unlock()
-		writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
-	case r.Method == http.MethodGet && path == "/api/v1/network-offerings":
+		if path == "/api/v1/network-profiles" {
+			writeJSON(w, http.StatusCreated, map[string]any{"network_profile": obj})
+		} else {
+			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
+		}
+	case r.Method == http.MethodGet && (path == "/api/v1/network-profiles" || path == "/api/v1/network-offerings"):
 		m.mu.Lock()
 		items := listValues(m.networkOfferings)
 		m.mu.Unlock()
-		writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		if path == "/api/v1/network-profiles" {
+			writeJSON(w, http.StatusOK, map[string]any{"network_profiles": items})
+		} else {
+			writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		}
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/network-profiles") || strings.HasSuffix(path, "/network-offerings")):
+		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
+		body, ok := decodeBody(w, r, "name", "topology", "ipv4_enabled", "ipv6_enabled", "dhcp4_enabled", "dhcp6_enabled", "ra_enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"], "topology": body["topology"], "ipv4_enabled": body["ipv4_enabled"],
+			"ipv6_enabled": body["ipv6_enabled"], "dhcp4_enabled": body["dhcp4_enabled"], "dhcp6_enabled": body["dhcp6_enabled"],
+			"ra_enabled": body["ra_enabled"], "state": "enabled", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+		}
+		m.networkOfferings[id] = obj
+		m.mu.Unlock()
+		if strings.HasSuffix(path, "/network-profiles") {
+			writeJSON(w, http.StatusCreated, map[string]any{"network_profile": obj})
+		} else {
+			writeJSON(w, http.StatusCreated, map[string]any{"offering": obj})
+		}
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && (strings.HasSuffix(path, "/network-profiles") || strings.HasSuffix(path, "/network-offerings")):
+		m.mu.Lock()
+		items := listValues(m.networkOfferings)
+		m.mu.Unlock()
+		if strings.HasSuffix(path, "/network-profiles") {
+			writeJSON(w, http.StatusOK, map[string]any{"network_profiles": items})
+		} else {
+			writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
+		}
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && (strings.Contains(path, "/network-profiles/") || strings.Contains(path, "/network-offerings/")):
+		parts := strings.Split(path, "/")
+		id := parts[len(parts)-1]
+		m.mu.Lock()
+		_, ok := m.networkOfferings[id]
+		if ok {
+			delete(m.networkOfferings, id)
+		}
+		m.mu.Unlock()
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vpcs/") && strings.HasSuffix(path, "/routes"):
 		parts := strings.Split(path, "/")
 		projectID, vpcID := parts[4], parts[6]
@@ -2033,6 +2084,27 @@ resource "latticeve_vm_offering" "test" {
   root_disk_bytes = 10737418240
 }
 
+resource "latticeve_network_profile" "primary" {
+  name           = "routed-v4"
+  topology       = "routed"
+  ipv4_enabled   = true
+  ipv6_enabled   = false
+  dhcp4_enabled  = true
+  dhcp6_enabled  = false
+  ra_enabled     = false
+}
+
+resource "latticeve_network_profile" "project_private" {
+  project_id     = latticeve_project.test.id
+  name           = "proj-routed"
+  topology       = "routed"
+  ipv4_enabled   = true
+  ipv6_enabled   = false
+  dhcp4_enabled  = true
+  dhcp6_enabled  = false
+  ra_enabled     = false
+}
+
 resource "latticeve_network_offering" "test" {
   name           = "l2"
   topology       = "l2"
@@ -2254,8 +2326,12 @@ data "latticeve_provider_networks" "all" {
   depends_on = [latticeve_provider_network.test]
 }
 
+data "latticeve_network_profiles" "all" {
+  depends_on = [latticeve_network_profile.primary, latticeve_network_profile.project_private, latticeve_network_offering.test]
+}
+
 data "latticeve_network_offerings" "all" {
-  depends_on = [latticeve_network_offering.test]
+  depends_on = [latticeve_network_profile.primary, latticeve_network_profile.project_private, latticeve_network_offering.test]
 }
 
 data "latticeve_vpc_peerings" "all" {
@@ -2390,6 +2466,10 @@ output "data_provider_networks_count" {
   value = length(data.latticeve_provider_networks.all.items)
 }
 
+output "data_network_profiles_count" {
+  value = length(data.latticeve_network_profiles.all.items)
+}
+
 output "data_network_offerings_count" {
   value = length(data.latticeve_network_offerings.all.items)
 }
@@ -2519,7 +2599,8 @@ output "data_oidc_providers_count" {
 	expectOutput("smtp_has_password", true)
 	expectOutput("smtp_port", 587)
 	expectOutput("data_provider_networks_count", 1)
-	expectOutput("data_network_offerings_count", 1)
+	expectOutput("data_network_profiles_count", 3)
+	expectOutput("data_network_offerings_count", 3)
 	expectOutput("data_vpc_peerings_count", 1)
 	expectOutput("data_k3s_clusters_count", 1)
 	expectOutput("data_instance_groups_count", 1)

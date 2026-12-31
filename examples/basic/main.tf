@@ -68,7 +68,7 @@ resource "latticeve_instance_type" "small" {
   root_disk_bytes = 10737418240
 }
 
-resource "latticeve_network_offering" "l2" {
+resource "latticeve_network_profile" "l2" {
   name          = "l2"
   topology      = "l2"
   ipv4_enabled  = true
@@ -93,7 +93,7 @@ resource "latticeve_vpc" "main" {
 resource "latticeve_network" "app" {
   project_id  = latticeve_project.demo.id
   zone_id     = latticeve_zone.demo.id
-  offering_id = latticeve_network_offering.l2.id
+  offering_id = latticeve_network_profile.l2.id
   vpc_id      = latticeve_vpc.main.id
   name        = "app"
   ipv4_cidr   = "10.10.1.0/24"

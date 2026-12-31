@@ -1,3 +1,4 @@
+# Deprecated: use latticeve_network_profile instead.
 resource "latticeve_network_offering" "routed" {
   name          = "isolated-routed-v4"
   topology      = "routed"

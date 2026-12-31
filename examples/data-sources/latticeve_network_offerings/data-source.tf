@@ -1,3 +1,4 @@
+# Deprecated: use data.latticeve_network_profiles instead.
 # Global network offerings
 data "latticeve_network_offerings" "global" {}
 

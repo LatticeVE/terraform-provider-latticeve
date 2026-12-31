@@ -3,16 +3,17 @@
 page_title: "latticeve_network_offerings Data Source - latticeve"
 subcategory: ""
 description: |-
-  Lists LatticeVE network offerings.
+  Deprecated: use latticeve_network_profiles instead. Lists LatticeVE network offerings.
 ---
 
 # latticeve_network_offerings (Data Source)
 
-Lists LatticeVE network offerings.
+Deprecated: use `latticeve_network_profiles` instead. Lists LatticeVE network offerings.
 
 ## Example Usage
 
 ```terraform
+# Deprecated: use data.latticeve_network_profiles instead.
 # Global network offerings
 data "latticeve_network_offerings" "global" {}
 

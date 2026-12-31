@@ -248,9 +248,24 @@ func dataSourceVMOfferings() *schema.Resource {
 	return ds
 }
 
-func dataSourceNetworkOfferings() *schema.Resource {
+func dataSourceNetworkProfiles() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
-		description: "Lists LatticeVE network offerings.",
+		description: "Lists LatticeVE network profiles.",
+		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global network profiles.")},
+		path:        projectOrGlobalPath("/api/v1/network-profiles", "/api/v1/projects/{project_id}/network-profiles"),
+		wrapper:     "network_profiles",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "topology"),
+			field(kindBool, "ipv4_enabled"), field(kindBool, "ipv6_enabled"), field(kindBool, "dhcp4_enabled"),
+			field(kindBool, "dhcp6_enabled"), field(kindBool, "ra_enabled"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceNetworkOfferings() *schema.Resource {
+	ds := newListDataSource(listDataSourceConfig{
+		description: "Deprecated: use `latticeve_network_profiles` instead. Lists LatticeVE network offerings.",
 		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global offerings.")},
 		path:        projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		wrapper:     "offerings",
@@ -261,6 +276,8 @@ func dataSourceNetworkOfferings() *schema.Resource {
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
+	ds.DeprecationMessage = "Deprecated: use latticeve_network_profiles instead."
+	return ds
 }
 
 func dataSourceVMs() *schema.Resource {

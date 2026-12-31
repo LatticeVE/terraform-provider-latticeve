@@ -53,7 +53,8 @@ The current LatticeVE API has no DELETE endpoints for these resources. Terraform
 - `latticeve_provider_network` (state can be changed through the `/state` endpoint)
 - `latticeve_instance_type` (global instance types only; project-private instance types support real deletion)
 - `latticeve_vm_offering` (deprecated — use `latticeve_instance_type` instead)
-- `latticeve_network_offering`
+- `latticeve_network_profile` (global network profiles only; project-private network profiles support real deletion)
+- `latticeve_network_offering` (deprecated — use `latticeve_network_profile` instead)
 
 `latticeve_project` and `latticeve_zone` support real deletion when they have no active resources.
 
