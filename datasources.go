@@ -655,3 +655,48 @@ func dataSourceAlertWebhooks() *schema.Resource {
 		},
 	})
 }
+
+func dataSourceSecondaryStorage() *schema.Resource {
+	attrs := []attrSpec{
+		field(kindBool, "configured").computed().desc("True when the controller secondary storage store is configured."),
+		field(kindString, "state").computed().desc("Secondary storage state: ready, unconfigured, or error."),
+		field(kindString, "path").computed().desc("Controller filesystem directory backing Secondary Storage (LATTICEVE_TEMPLATE_STORE_DIR)."),
+		field(kindString, "filesystem_type").computed().desc("Detected filesystem or mount type (for example nfs4, ext4, xfs, zfs)."),
+		field(kindBool, "remote").computed().desc("True when the directory is mounted from a network filesystem (such as NFS, CIFS, or CephFS)."),
+		field(kindInt, "total_bytes").computed().desc("Total capacity of the backing filesystem in bytes."),
+		field(kindInt, "used_bytes").computed().desc("Used space on the backing filesystem in bytes."),
+		field(kindInt, "available_bytes").computed().desc("Available space on the backing filesystem in bytes."),
+		field(kindInt, "artifacts_bytes").computed().desc("Total bytes stored across templates, ISOs, and Firecracker kernels."),
+		field(kindInt, "templates_count").computed().desc("Number of stored raw template files."),
+		field(kindInt, "templates_bytes").computed().desc("Total bytes used by stored raw template files."),
+		field(kindInt, "isos_count").computed().desc("Number of stored ISO images."),
+		field(kindInt, "isos_bytes").computed().desc("Total bytes used by stored ISO images."),
+		field(kindInt, "kernels_count").computed().desc("Number of stored Firecracker guest kernels."),
+		field(kindInt, "kernels_bytes").computed().desc("Total bytes used by stored Firecracker guest kernels."),
+		field(kindString, "error").computed().desc("Bounded error summary when state is error."),
+	}
+	return &schema.Resource{
+		Description: "Reports live status, filesystem capacity, mount type, and artifact breakdown for the controller's Secondary Storage (templates, ISOs, and Firecracker kernels).",
+		Schema:      buildSchema(attrs),
+		ReadContext: func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+			client := meta.(*Client)
+			data, err := client.Get(ctx, "/api/v1/secondary-storage", nil)
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			obj, err := unwrapObject(data, "secondary_storage")
+			if err != nil {
+				return diag.FromErr(err)
+			}
+			if err := setAttrs(d, attrs, obj); err != nil {
+				return diag.FromErr(err)
+			}
+			if path := toString(obj["path"]); path != "" {
+				d.SetId(path)
+			} else {
+				d.SetId("secondary-storage")
+			}
+			return nil
+		},
+	}
+}
