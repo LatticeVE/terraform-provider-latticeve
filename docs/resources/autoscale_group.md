@@ -17,7 +17,7 @@ resource "latticeve_autoscale_group" "workers" {
   project_id             = latticeve_project.example.id
   name                   = "worker-pool"
   template_id            = latticeve_template.ubuntu.id
-  offering_id            = latticeve_vm_offering.small.id
+  offering_id            = latticeve_instance_type.small.id
   network_id             = latticeve_network.app.id
   storage_pool_id        = latticeve_storage_pool.nfs.id
   min_members            = 1
@@ -36,7 +36,7 @@ resource "latticeve_autoscale_group" "workers" {
 ### Required
 
 - `name` (String) Group name.
-- `offering_id` (String) VM offering UUID.
+- `offering_id` (String) Instance type UUID.
 - `project_id` (String) Project owning the autoscale group.
 - `template_id` (String) VM template UUID.
 

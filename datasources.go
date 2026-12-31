@@ -218,9 +218,23 @@ func dataSourceTemplates() *schema.Resource {
 	})
 }
 
-func dataSourceVMOfferings() *schema.Resource {
+func dataSourceInstanceTypes() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
-		description: "Lists LatticeVE VM offerings.",
+		description: "Lists LatticeVE instance types.",
+		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global instance types.")},
+		path:        projectOrGlobalPath("/api/v1/instance-types", "/api/v1/projects/{project_id}/instance-types"),
+		wrapper:     "instance_types",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindInt, "cpus"),
+			field(kindInt, "memory_bytes"), field(kindInt, "root_disk_bytes"), field(kindString, "state"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
+func dataSourceVMOfferings() *schema.Resource {
+	ds := newListDataSource(listDataSourceConfig{
+		description: "Deprecated: use `latticeve_instance_types` instead. Lists LatticeVE VM offerings.",
 		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global offerings.")},
 		path:        projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		wrapper:     "offerings",
@@ -230,6 +244,8 @@ func dataSourceVMOfferings() *schema.Resource {
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
+	ds.DeprecationMessage = "Deprecated: use latticeve_instance_types instead."
+	return ds
 }
 
 func dataSourceNetworkOfferings() *schema.Resource {

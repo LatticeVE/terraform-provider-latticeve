@@ -8,8 +8,8 @@ resource "latticeve_k3s_cluster" "demo" {
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
   template_id               = latticeve_template.ubuntu.id
-  control_plane_offering_id = latticeve_vm_offering.small.id
-  worker_offering_id        = latticeve_vm_offering.small.id
+  control_plane_offering_id = latticeve_instance_type.small.id
+  worker_offering_id        = latticeve_instance_type.small.id
   control_plane_count       = 1
   worker_count              = 2
   ssh_key_ids               = [latticeve_ssh_key.deploy.id]
@@ -35,8 +35,8 @@ resource "latticeve_k3s_cluster" "firecracker" {
   runtime                   = "firecracker"
   cni                       = "cilium"
   k3s_version               = "v1.32.3+k3s1"
-  control_plane_offering_id = latticeve_vm_offering.small.id
-  worker_offering_id        = latticeve_vm_offering.small.id
+  control_plane_offering_id = latticeve_instance_type.small.id
+  worker_offering_id        = latticeve_instance_type.small.id
   control_plane_count       = 1
   worker_count              = 2
 }

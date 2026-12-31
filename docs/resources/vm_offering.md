@@ -3,16 +3,17 @@
 page_title: "latticeve_vm_offering Resource - latticeve"
 subcategory: ""
 description: |-
-  Creates a LatticeVE VM offering. Offerings are create-only through the current API.
+  Deprecated: use latticeve_instance_type instead. Creates a LatticeVE VM offering.
 ---
 
 # latticeve_vm_offering (Resource)
 
-Creates a LatticeVE VM offering. Offerings are create-only through the current API.
+Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering.
 
 ## Example Usage
 
 ```terraform
+# Deprecated: use latticeve_instance_type instead.
 resource "latticeve_vm_offering" "small" {
   name            = "small-2c-2g"
   cpus            = 2

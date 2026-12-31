@@ -82,7 +82,7 @@ Generated documentation is checked in under `docs/` and validated in CI.
 Resources are grouped by LatticeVE API area:
 
 - **Access, tenancy, and observability:** accounts, account/project members, projects, API keys, SSH keys, OIDC providers, SMTP settings, and alert webhooks
-- **Infrastructure:** zones, hosts, storage pools, provider networks, networks, network offerings, templates, VM offerings, and ISOs
+- **Infrastructure:** zones, hosts, storage pools, provider networks, networks, network offerings, templates, instance types (`latticeve_instance_type`; `latticeve_vm_offering` is deprecated), and ISOs
 - **Networking:** VPCs, VPC routes, VPC peerings, security groups and rules, floating IPs, load balancers, port forwarding, VPN tunnels, and BGP peers
 - **Compute, storage, and K3s:** VMs, instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
 
@@ -90,7 +90,7 @@ List data sources cover the corresponding resources (plus `latticeve_ports` for 
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, `latticeve_vm_offering`, or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, global `latticeve_instance_type` (project-private instance types support real deletion), `latticeve_vm_offering` (deprecated in favor of `latticeve_instance_type`), or `latticeve_network_offering`. Terraform `destroy` removes them from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 

@@ -51,6 +51,7 @@ resource "latticeve_template" "firecracker_k3s" {
 
 ### Optional
 
+- `architecture` (String) CPU architecture: amd64 or arm64.
 - `format` (String) Template format: raw or firecracker_ext4.
 - `image_file` (String) Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller.
 - `project_id` (String) Project that owns a project-private template. Omit for a global template.

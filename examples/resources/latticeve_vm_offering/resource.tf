@@ -1,3 +1,4 @@
+# Deprecated: use latticeve_instance_type instead.
 resource "latticeve_vm_offering" "small" {
   name            = "small-2c-2g"
   cpus            = 2
