@@ -434,7 +434,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			writeJSON(w, http.StatusOK, map[string]any{"offerings": items})
 		}
-	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && (strings.Contains(path, "/instance-types/") || strings.Contains(path, "/vm-offerings/")):
+	case r.Method == http.MethodDelete && (strings.HasPrefix(path, "/api/v1/instance-types/") || strings.HasPrefix(path, "/api/v1/vm-offerings/") || (strings.HasPrefix(path, "/api/v1/projects/") && (strings.Contains(path, "/instance-types/") || strings.Contains(path, "/vm-offerings/")))):
 		parts := strings.Split(path, "/")
 		id := parts[len(parts)-1]
 		m.mu.Lock()

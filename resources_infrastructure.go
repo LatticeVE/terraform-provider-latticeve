@@ -519,33 +519,15 @@ func instanceTypeAttrs() []attrSpec {
 
 func resourceInstanceType() *schema.Resource {
 	res := newResource(resourceConfig{
-		description:   "Creates a LatticeVE instance type (compute size). Global instance types are create-only; project-private instance types support deletion when unused.",
+		description:   "Manages a LatticeVE instance type (compute size). Both global and project-private instance types support deletion when unused.",
 		attrs:         instanceTypeAttrs(),
 		createPath:    projectOrGlobalPath("/api/v1/instance-types", "/api/v1/projects/{project_id}/instance-types"),
 		createWrapper: "instance_type",
 		readPath:      projectOrGlobalPath("/api/v1/instance-types", "/api/v1/projects/{project_id}/instance-types"),
 		readWrapper:   "instance_types",
-		deleteNoop:    true,
+		deletePath:    projectOrGlobalPath("/api/v1/instance-types/{id}", "/api/v1/projects/{project_id}/instance-types/{id}"),
 		importCustom:  projectScopedImport("instance-type"),
 	})
-	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-		projectID := strings.TrimSpace(toString(d.Get("project_id")))
-		if projectID == "" {
-			d.SetId("")
-			return diag.Diagnostics{{
-				Severity: diag.Warning,
-				Summary:  "Global instance type removed from state only",
-				Detail:   "The LatticeVE API does not expose a delete operation for global instance types. The instance type remains in the controller.",
-			}}
-		}
-		client := meta.(*Client)
-		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/instance-types/" + url.PathEscape(d.Id())
-		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
-			return diag.FromErr(err)
-		}
-		d.SetId("")
-		return nil
-	}
 	return res
 }
 
@@ -562,33 +544,16 @@ func resourceVMOffering() *schema.Resource {
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:   "Deprecated: use `latticeve_instance_type` instead. Creates a LatticeVE VM offering. Global offerings are create-only; project-private offerings support deletion when unused.",
+		description:   "Deprecated: use `latticeve_instance_type` instead. Manages a LatticeVE VM offering. Both global and project-private offerings support deletion when unused.",
 		attrs:         attrs,
 		createPath:    projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		createWrapper: "offering",
 		readPath:      projectOrGlobalPath("/api/v1/vm-offerings", "/api/v1/projects/{project_id}/vm-offerings"),
 		readWrapper:   "offerings",
+		deletePath:    projectOrGlobalPath("/api/v1/vm-offerings/{id}", "/api/v1/projects/{project_id}/vm-offerings/{id}"),
 		importCustom:  projectScopedImport("vm-offering"),
 	})
 	res.DeprecationMessage = "Deprecated: use latticeve_instance_type instead."
-	res.DeleteContext = func(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-		projectID := strings.TrimSpace(toString(d.Get("project_id")))
-		if projectID == "" {
-			d.SetId("")
-			return diag.Diagnostics{{
-				Severity: diag.Warning,
-				Summary:  "Global VM offering removed from state only",
-				Detail:   "The LatticeVE API does not expose a delete operation for global VM offerings. The offering remains in the controller.",
-			}}
-		}
-		client := meta.(*Client)
-		path := "/api/v1/projects/" + url.PathEscape(projectID) + "/vm-offerings/" + url.PathEscape(d.Id())
-		if err := client.Delete(ctx, path); err != nil && !isNotFound(err) {
-			return diag.FromErr(err)
-		}
-		d.SetId("")
-		return nil
-	}
 	return res
 }
 
