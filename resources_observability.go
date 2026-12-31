@@ -11,7 +11,7 @@ func resourceAlertWebhook() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
 		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Alert webhook name."),
-		field(kindString, "url").required().validateWith(validateHTTPOrHTTPSURL).desc("Destination HTTP or HTTPS webhook URL."),
+		field(kindString, "url").required().validateWith(validateHTTPSURL).desc("Destination HTTPS webhook URL."),
 		field(kindString, "secret").optional().sensitive().writeOnly().desc("Optional HMAC-SHA256 signing secret. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret."),
 		field(kindBool, "clear_secret").optional().defaultVal(false).notSent().desc("Set to true to clear the stored HMAC signing secret. Takes precedence over secret."),
 		field(kindString, "min_severity").optional().defaultVal("warning").validateWith(validation.StringInSlice([]string{"info", "warning", "critical"}, false)).desc("Minimum alert severity: info, warning, or critical. Defaults to warning."),

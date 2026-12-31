@@ -3,12 +3,24 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
 
 const providerWaitTimeout = 30 * time.Minute
+
+var waitPollInterval = 2 * time.Second
+
+func deletionErrorDetail(obj map[string]any) string {
+	for _, key := range []string{"error", "ovn_error", "last_error"} {
+		if detail := toString(obj[key]); detail != "" {
+			return detail
+		}
+	}
+	return "the controller reported an error during deletion"
+}
 
 func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, id string, evaluate func(map[string]any) (bool, error)) (map[string]any, error) {
 	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
@@ -36,7 +48,7 @@ func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, 
 		select {
 		case <-waitCtx.Done():
 			return nil, fmt.Errorf("timed out waiting for resource %s: %w", id, waitCtx.Err())
-		case <-time.After(2 * time.Second):
+		case <-time.After(waitPollInterval):
 		}
 	}
 }
@@ -44,8 +56,9 @@ func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, 
 func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrapper, id string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
 	defer cancel()
+	query := url.Values{"include_deleting": {"true"}}
 	for {
-		data, err := client.Get(waitCtx, listPath, nil)
+		data, err := client.Get(waitCtx, listPath, query)
 		if err != nil {
 			if isNotFound(err) {
 				return nil
@@ -64,16 +77,42 @@ func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrappe
 		case "deleted":
 			return nil
 		case "error":
-			detail := toString(obj["error"])
-			if detail == "" {
-				detail = "the controller reported an error during deletion"
-			}
-			return fmt.Errorf("resource %s deletion failed: %s", id, detail)
+			return fmt.Errorf("resource %s deletion failed: %s", id, deletionErrorDetail(obj))
 		}
 		select {
 		case <-waitCtx.Done():
 			return fmt.Errorf("timed out waiting for resource %s deletion: %w", id, waitCtx.Err())
-		case <-time.After(2 * time.Second):
+		case <-time.After(waitPollInterval):
+		}
+	}
+}
+
+func waitForSingleDeletion(ctx context.Context, client *Client, path, wrapper, id string) error {
+	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	defer cancel()
+	query := url.Values{"include_deleting": {"true"}}
+	for {
+		data, err := client.Get(waitCtx, path, query)
+		if err != nil {
+			if isNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		obj, err := unwrapObject(data, wrapper)
+		if err != nil {
+			return err
+		}
+		switch toString(obj["state"]) {
+		case "deleted":
+			return nil
+		case "error":
+			return fmt.Errorf("resource %s deletion failed: %s", id, deletionErrorDetail(obj))
+		}
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("timed out waiting for resource %s deletion: %w", id, waitCtx.Err())
+		case <-time.After(waitPollInterval):
 		}
 	}
 }

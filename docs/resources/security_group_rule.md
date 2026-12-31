@@ -33,7 +33,7 @@ resource "latticeve_security_group_rule" "https_ingress" {
 
 - `action` (String) Rule action: allow or deny.
 - `direction` (String) Traffic direction: ingress or egress.
-- `priority` (Number) Rule priority (0-65535).
+- `priority` (Number) Rule priority (4-32767; 0-3 reserved for default/infra policies).
 - `project_id` (String) Project owning the security group.
 - `protocol` (String) Protocol: any, tcp, udp, icmp, or icmpv6.
 - `remote_cidr` (String) Remote CIDR.

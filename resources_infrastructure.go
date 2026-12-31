@@ -391,14 +391,17 @@ func resourceTemplate() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
+	res := newResource(resourceConfig{
 		description: "Registers a LatticeVE VM template, optionally uploads its raw image, and deletes unreferenced templates.",
 		attrs:       attrs,
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
-			imageFile := toString(d.Get("image_file"))
+			imageFile := strings.TrimSpace(toString(d.Get("image_file")))
 			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))
 			if imageFile != "" && sourceURL != "" {
 				return fmt.Errorf("image_file and source_url are mutually exclusive")
+			}
+			if imageFile == "" && sourceURL == "" {
+				return fmt.Errorf("either image_file or source_url must be set when creating a template")
 			}
 			projectID := toString(d.Get("project_id"))
 			if projectID != "" && !validUUID(projectID) {
@@ -485,6 +488,15 @@ func resourceTemplate() *schema.Resource {
 			return []*schema.ResourceData{d}, nil
 		},
 	})
+	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
+		if d.Id() == "" {
+			if strings.TrimSpace(toString(d.Get("image_file"))) == "" && strings.TrimSpace(toString(d.Get("source_url"))) == "" {
+				return fmt.Errorf("either image_file or source_url must be set when creating a template")
+			}
+		}
+		return nil
+	}
+	return res
 }
 
 func resourceVMOffering() *schema.Resource {

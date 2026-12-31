@@ -54,10 +54,13 @@ func resourceVM() *schema.Resource {
 				return err
 			}
 			_, err = client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/vms/{id}/actions", d), map[string]any{"action": "delete"}, map[string]string{"Idempotency-Key": key})
-			if err != nil && !isNotFound(err) {
+			if err != nil {
+				if isNotFound(err) {
+					return nil
+				}
 				return err
 			}
-			return nil
+			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/vms", d), "vms", d.Id())
 		},
 		importFields: []string{"project_id"},
 	})
@@ -91,6 +94,7 @@ func resourceNetwork() *schema.Resource {
 		readPath:      pathTemplate("/api/v1/projects/{project_id}/networks"),
 		readWrapper:   "networks",
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/networks/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }
@@ -123,6 +127,7 @@ func resourceVPC() *schema.Resource {
 		updateWrapper: "vpc",
 		updateFields:  []string{"name"},
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/vpcs/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }
@@ -187,6 +192,7 @@ func resourceVPCPeering() *schema.Resource {
 		readPath:      pathTemplate("/api/v1/projects/{project_id}/vpc-peerings"),
 		readWrapper:   "vpc_peerings",
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/vpc-peerings/{id}"),
+		waitDelete:    true,
 		importFields:  []string{"project_id"},
 	})
 }
@@ -254,8 +260,16 @@ func resourceK3sCluster() *schema.Resource {
 		updateMethod:  "POST",
 		updateWrapper: "cluster",
 		updateFields:  []string{"control_plane_count", "worker_count", "k3s_version", "template_id", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel"},
-		deletePath:    pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{id}"),
-		importFields:  []string{"project_id"},
+		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			if err := client.Delete(ctx, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d)); err != nil {
+				if isNotFound(err) {
+					return nil
+				}
+				return err
+			}
+			return waitForSingleDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d), "cluster", d.Id())
+		},
+		importFields: []string{"project_id"},
 	})
 	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
 		if toString(d.Get("runtime")) == "firecracker" {
