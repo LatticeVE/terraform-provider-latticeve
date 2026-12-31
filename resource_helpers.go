@@ -41,6 +41,8 @@ type attrSpec struct {
 	clearIfMissingFlag bool
 	objFlag            bool
 	description        string
+	deprecatedMsg      string
+	conflicts          []string
 	defVal             any
 	maxItems           int
 	elemFields         []attrSpec
@@ -67,6 +69,14 @@ func (a attrSpec) writeOnly() attrSpec {
 }
 func (a attrSpec) desc(s string) attrSpec {
 	a.description = s
+	return a
+}
+func (a attrSpec) deprecated(s string) attrSpec {
+	a.deprecatedMsg = s
+	return a
+}
+func (a attrSpec) conflictsWith(keys ...string) attrSpec {
+	a.conflicts = keys
 	return a
 }
 func (a attrSpec) jsonName(name string) attrSpec { a.json = name; return a }
@@ -117,14 +127,16 @@ func buildSchema(attrs []attrSpec) map[string]*schema.Schema {
 	out := make(map[string]*schema.Schema, len(attrs))
 	for _, a := range attrs {
 		s := &schema.Schema{
-			Type:        schemaType(a.kind),
-			Required:    a.reqFlag,
-			Optional:    a.optFlag,
-			Computed:    a.compFlag,
-			ForceNew:    a.replaceFlag,
-			Sensitive:   a.sensFlag,
-			WriteOnly:   a.writeOnlyFlag,
-			Description: a.description,
+			Type:          schemaType(a.kind),
+			Required:      a.reqFlag,
+			Optional:      a.optFlag,
+			Computed:      a.compFlag,
+			ForceNew:      a.replaceFlag,
+			Sensitive:     a.sensFlag,
+			WriteOnly:     a.writeOnlyFlag,
+			Description:   a.description,
+			Deprecated:    a.deprecatedMsg,
+			ConflictsWith: a.conflicts,
 		}
 		if a.defVal != nil {
 			s.Default = a.defVal

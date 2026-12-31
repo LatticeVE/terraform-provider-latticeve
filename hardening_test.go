@@ -149,3 +149,18 @@ func TestAlertWebhookRejectsHTTPURL(t *testing.T) {
 		t.Fatalf("expected alert webhook validator to accept https:// URL, got %v", errs)
 	}
 }
+
+func TestNetworkResourceVPCConstraints(t *testing.T) {
+	res := resourceNetwork()
+	if ext := res.Schema["external_provider_network_id"]; ext == nil || ext.Deprecated == "" {
+		t.Fatalf("expected external_provider_network_id to be marked deprecated, got %#v", ext)
+	}
+	vpc := res.Schema["vpc_id"]
+	if vpc == nil || len(vpc.ConflictsWith) == 0 {
+		t.Fatalf("expected vpc_id ConflictsWith to be set, got %#v", vpc)
+	}
+	prov := res.Schema["provider_network_id"]
+	if prov == nil || len(prov.ConflictsWith) == 0 {
+		t.Fatalf("expected provider_network_id ConflictsWith to be set, got %#v", prov)
+	}
+}
