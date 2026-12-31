@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -14,8 +15,10 @@ func resourceVM() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the VM."),
 		field(kindString, "name").required().forceNew().desc("VM name."),
-		field(kindString, "template_id").required().forceNew().desc("Boot template UUID."),
+		field(kindString, "template_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot template UUID. Mutually exclusive with iso_id."),
+		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id."),
 		field(kindString, "offering_id").required().forceNew().desc("Instance type UUID."),
+		field(kindInt, "root_disk_bytes").optional().computed().forceNew().validateWith(validateRootDiskBytes).desc("Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes."),
 		field(kindString, "network_id").optional().forceNew().desc("Project network UUID."),
 		field(kindString, "storage_pool_id").optional().computed().forceNew().desc("Storage pool UUID. Omit for automatic placement."),
 		field(kindString, "cloud_init_user_data").optional().forceNew().sensitive().desc("Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew."),
@@ -25,7 +28,6 @@ func resourceVM() *schema.Resource {
 		field(kindString, "state").computed().desc("VM state."),
 		field(kindInt, "cpus").computed().desc("vCPU count."),
 		field(kindInt, "memory_bytes").computed().desc("Memory in bytes."),
-		field(kindInt, "root_disk_bytes").computed().desc("Root disk size in bytes."),
 		field(kindString, "host_id").computed().desc("Host running the VM."),
 		field(kindString, "preferred_storage_pool_id").computed().desc("Preferred storage pool UUID."),
 		field(kindString, "root_disk_id").computed().desc("Root disk UUID."),
@@ -39,8 +41,8 @@ func resourceVM() *schema.Resource {
 		field(kindInt, "observed_generation").computed().desc("Observed state generation."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
-	return newResource(resourceConfig{
-		description:      "Manages a LatticeVE virtual machine.",
+	res := newResource(resourceConfig{
+		description:      "Manages a LatticeVE virtual machine. Provision from either a ready template (`template_id`) or a bootable ISO in Secondary Storage (`iso_id`), with an optional custom `root_disk_bytes` override.",
 		attrs:            attrs,
 		createPath:       pathTemplate("/api/v1/projects/{project_id}/vms"),
 		createWrapper:    "vm",
@@ -64,6 +66,7 @@ func resourceVM() *schema.Resource {
 		},
 		importFields: []string{"project_id"},
 	})
+	return res
 }
 
 func resourceNetwork() *schema.Resource {
@@ -522,24 +525,51 @@ func resourceISO() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the ISO."),
 		field(kindString, "name").required().forceNew().desc("ISO name."),
-		field(kindString, "url").required().forceNew().validateWith(validateISOURL).desc("ISO URL."),
+		field(kindString, "url").optional().forceNew().exactlyOneOf("url", "source_url", "image_file").validateWith(validateISOURL).desc("Legacy external ISO URL (not cached in Secondary Storage). Omit when using source_url or image_file."),
+		field(kindString, "source_url").optional().forceNew().sensitive().exactlyOneOf("url", "source_url", "image_file").validateWith(validateTemplateSourceURL).desc("Public HTTPS URL to download and verify into Secondary Storage."),
+		field(kindString, "source_sha256").optional().forceNew().conflictsWith("url", "image_file").validateWith(validateSHA256Hex).desc("Optional expected 64-character hex SHA-256 checksum for source_url."),
+		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().exactlyOneOf("url", "source_url", "image_file").conflictsWith("source_sha256").desc("Optional local .iso file inside the provider working directory to stream into Secondary Storage."),
 		field(kindString, "os_type").optional().computed().forceNew().desc("Operating system type."),
+		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64."),
 		field(kindBool, "bootable").optional().computed().forceNew().desc("Whether the ISO is bootable."),
 		field(kindInt, "size_bytes").optional().computed().forceNew().validateWith(validation.IntAtLeast(0)).desc("ISO size in bytes."),
+		field(kindString, "raw_sha256").computed().desc("Verified SHA-256 digest of the ISO stored in Secondary Storage."),
+		field(kindBool, "stored").computed().desc("Whether the ISO image bytes are stored in Secondary Storage."),
+		field(kindBool, "importing").computed().desc("Whether an asynchronous URL import is currently in progress."),
+		field(kindString, "import_error").computed().desc("Bounded error message from a failed ISO import."),
 		field(kindString, "vm_id").optional().skipCreate().desc("Optional VM UUID to attach this ISO to."),
 		field(kindString, "attached_vm_id").computed().desc("VM UUID the ISO is attached to."),
 		field(kindString, "state").computed().desc("ISO state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
-		description: "Manages a LatticeVE ISO and its optional instance attachment.",
+	res := newResource(resourceConfig{
+		description: "Manages a LatticeVE ISO stored in Secondary Storage (via HTTPS `source_url` or local `image_file`) or referenced by legacy `url`, and its optional instance attachment.",
 		attrs:       attrs,
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			desiredVM := toString(d.Get("vm_id"))
+			imageFile := strings.TrimSpace(toString(d.Get("image_file")))
+			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))
+			legacyURL := strings.TrimSpace(toString(d.Get("url")))
+			if imageFile == "" && sourceURL == "" && legacyURL == "" {
+				return fmt.Errorf("one of url, source_url, or image_file must be set when creating an ISO")
+			}
+			var image *os.File
+			var imageInfo os.FileInfo
+			if imageFile != "" {
+				file, info, _, err := openTemplateImageFile(imageFile)
+				if err != nil {
+					return err
+				}
+				defer file.Close()
+				image, imageInfo = file, info
+			}
 			payload, err := buildPayload(d, attrs)
 			if err != nil {
 				return err
+			}
+			if image != nil {
+				payload["upload_pending"] = true
 			}
 			data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/isos", d), payload, nil)
 			if err != nil {
@@ -556,6 +586,24 @@ func resourceISO() *schema.Resource {
 			d.SetId(id)
 			if err := setAttrs(d, attrs, iso); err != nil {
 				return err
+			}
+			if image != nil {
+				importPath := resolvePath("/api/v1/projects/{project_id}/isos/{id}/import", d)
+				result, err := client.Upload(ctx, importPath, image, imageInfo.Size())
+				if err != nil {
+					return fmt.Errorf("ISO %s was created but image upload failed; the ISO remains in the controller: %w", id, err)
+				}
+				for _, name := range []string{"size_bytes", "raw_sha256", "stored", "state"} {
+					if value, ok := result[name]; ok {
+						if err := setOneAttr(d, attrs, name, value); err != nil {
+							return fmt.Errorf("ISO %s was created but upload response could not be recorded: %w", id, err)
+						}
+					}
+				}
+			} else if sourceURL != "" {
+				if _, err := waitForISOReady(ctx, client, d); err != nil {
+					return fmt.Errorf("ISO %s was created but URL import failed; the ISO remains in the controller: %w", id, err)
+				}
 			}
 			if desiredVM != "" {
 				if _, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/isos/{id}/attach", d), map[string]any{"vm_id": desiredVM}, nil); err != nil {
@@ -604,4 +652,5 @@ func resourceISO() *schema.Resource {
 		},
 		importFields: []string{"project_id"},
 	})
+	return res
 }

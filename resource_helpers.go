@@ -43,6 +43,7 @@ type attrSpec struct {
 	description        string
 	deprecatedMsg      string
 	conflicts          []string
+	exactlyOne         []string
 	defVal             any
 	maxItems           int
 	elemFields         []attrSpec
@@ -77,6 +78,10 @@ func (a attrSpec) deprecated(s string) attrSpec {
 }
 func (a attrSpec) conflictsWith(keys ...string) attrSpec {
 	a.conflicts = keys
+	return a
+}
+func (a attrSpec) exactlyOneOf(keys ...string) attrSpec {
+	a.exactlyOne = keys
 	return a
 }
 func (a attrSpec) jsonName(name string) attrSpec { a.json = name; return a }
@@ -137,6 +142,7 @@ func buildSchema(attrs []attrSpec) map[string]*schema.Schema {
 			Description:   a.description,
 			Deprecated:    a.deprecatedMsg,
 			ConflictsWith: a.conflicts,
+			ExactlyOneOf:  a.exactlyOne,
 		}
 		if a.defVal != nil {
 			s.Default = a.defVal

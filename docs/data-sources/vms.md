@@ -55,6 +55,7 @@ Read-Only:
 - `host_id` (String)
 - `id` (String)
 - `ip_addresses` (List of String)
+- `iso_id` (String)
 - `k3s_cluster_id` (String)
 - `k3s_cluster_name` (String)
 - `memory_bytes` (Number)

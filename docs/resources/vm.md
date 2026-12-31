@@ -3,12 +3,12 @@
 page_title: "latticeve_vm Resource - latticeve"
 subcategory: ""
 description: |-
-  Manages a LatticeVE virtual machine.
+  Manages a LatticeVE virtual machine. Provision from either a ready template (template_id) or a bootable ISO in Secondary Storage (iso_id), with an optional custom root_disk_bytes override.
 ---
 
 # latticeve_vm (Resource)
 
-Manages a LatticeVE virtual machine.
+Manages a LatticeVE virtual machine. Provision from either a ready template (`template_id`) or a bootable ISO in Secondary Storage (`iso_id`), with an optional custom `root_disk_bytes` override.
 
 ## Example Usage
 
@@ -39,14 +39,16 @@ resource "latticeve_vm" "web" {
 - `name` (String) VM name.
 - `offering_id` (String) Instance type UUID.
 - `project_id` (String) Project owning the VM.
-- `template_id` (String) Boot template UUID.
 
 ### Optional
 
 - `cloud_init_user_data` (String, Sensitive) Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew.
+- `iso_id` (String) Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id.
 - `network_id` (String) Project network UUID.
+- `root_disk_bytes` (Number) Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes.
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into the VM.
 - `storage_pool_id` (String) Storage pool UUID. Omit for automatic placement.
+- `template_id` (String) Boot template UUID. Mutually exclusive with iso_id.
 
 ### Read-Only
 
@@ -65,7 +67,6 @@ resource "latticeve_vm" "web" {
 - `memory_used_bytes` (Number) Latest memory usage in bytes.
 - `observed_generation` (Number) Observed state generation.
 - `preferred_storage_pool_id` (String) Preferred storage pool UUID.
-- `root_disk_bytes` (Number) Root disk size in bytes.
 - `root_disk_id` (String) Root disk UUID.
 - `runtime` (String) VM runtime: libvirt or firecracker.
 - `state` (String) VM state.

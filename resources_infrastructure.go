@@ -385,6 +385,7 @@ func resourceTemplate() *schema.Resource {
 		field(kindString, "source_sha256").optional().forceNew().validateWith(validateSHA256Hex).desc("Optional SHA-256 checksum verified by the controller before a URL import becomes ready."),
 		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
 		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
+		field(kindString, "source_vm_id").computed().desc("Source VM UUID if this template was exported from a stopped instance."),
 		field(kindString, "import_error").computed().desc("Bounded safe error for a failed URL import."),
 		field(kindBool, "official_k3s").computed().desc("True for templates managed from the official LatticeVE K3s image catalog."),
 		field(kindString, "k3s_version").computed().desc("K3s version embedded in an official K3s image template."),

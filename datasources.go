@@ -194,8 +194,9 @@ func dataSourceTemplates() *schema.Resource {
 		wrapper: "templates",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "image_ref"),
-			field(kindString, "os_type"), field(kindString, "format"), field(kindInt, "minimum_cpus"),
-			field(kindInt, "minimum_memory_bytes"), field(kindInt, "raw_size_bytes"), field(kindString, "raw_sha256"),
+			field(kindString, "os_type"), field(kindString, "format"), field(kindString, "architecture"),
+			field(kindInt, "minimum_cpus"), field(kindInt, "minimum_memory_bytes"),
+			field(kindInt, "raw_size_bytes"), field(kindString, "raw_sha256"), field(kindString, "source_vm_id"),
 			field(kindString, "import_error"), field(kindBool, "official_k3s"), field(kindString, "k3s_version"),
 			field(kindString, "kernel_version"), field(kindString, "cilium_version"), field(kindString, "state"),
 			field(kindString, "created_at"), field(kindString, "updated_at"),
@@ -291,7 +292,7 @@ func dataSourceVMs() *schema.Resource {
 		wrapper: "vms",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "template_id"),
-			field(kindString, "offering_id"), field(kindString, "runtime"), field(kindString, "state"),
+			field(kindString, "iso_id"), field(kindString, "offering_id"), field(kindString, "runtime"), field(kindString, "state"),
 			field(kindInt, "cpus"), field(kindInt, "memory_bytes"), field(kindInt, "root_disk_bytes"),
 			field(kindString, "host_id"), field(kindString, "storage_pool_id"), field(kindString, "preferred_storage_pool_id"),
 			field(kindString, "root_disk_id"), field(kindFloat, "cpu_percent"), field(kindInt, "memory_used_bytes"),
@@ -443,7 +444,9 @@ func dataSourceISOs() *schema.Resource {
 		wrapper:     "isos",
 		items: []attrSpec{
 			idAttr(), field(kindString, "project_id"), field(kindString, "name"), field(kindString, "url"),
-			field(kindString, "os_type"), field(kindBool, "bootable"), field(kindInt, "size_bytes"), field(kindString, "state"),
+			field(kindString, "os_type"), field(kindString, "architecture"), field(kindBool, "bootable"),
+			field(kindInt, "size_bytes"), field(kindString, "raw_sha256"), field(kindBool, "stored"),
+			field(kindBool, "importing"), field(kindString, "import_error"), field(kindString, "state"),
 			field(kindString, "attached_vm_id"), field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})

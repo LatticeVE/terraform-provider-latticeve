@@ -433,6 +433,21 @@ func validateVolumeSize(i interface{}, k string) ([]string, []error) {
 	return nil, nil
 }
 
+func validateRootDiskBytes(i interface{}, k string) ([]string, []error) {
+	value, ok := i.(int)
+	if !ok {
+		return nil, []error{fmt.Errorf("%s: expected an integer", k)}
+	}
+	size := int64(value)
+	if size < 512 {
+		return nil, []error{fmt.Errorf("%s must be at least 512 bytes", k)}
+	}
+	if size%512 != 0 {
+		return nil, []error{fmt.Errorf("%s must be a multiple of 512 bytes", k)}
+	}
+	return nil, nil
+}
+
 func validateDeviceName(i interface{}, k string) ([]string, []error) {
 	value, ok := i.(string)
 	if !ok {
