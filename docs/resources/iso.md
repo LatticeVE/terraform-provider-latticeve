@@ -35,11 +35,13 @@ resource "latticeve_iso" "installer" {
 
 - `architecture` (String) CPU architecture: amd64 or arm64.
 - `bootable` (Boolean) Whether the ISO is bootable.
+- `firmware` (String) Default guest firmware mode inherited by VMs installed from this ISO.
 - `image_file` (String) Optional local .iso file inside the provider working directory to stream into Secondary Storage.
 - `os_type` (String) Operating system type.
 - `size_bytes` (Number) ISO size in bytes.
 - `source_sha256` (String) Optional expected 64-character hex SHA-256 checksum for source_url.
 - `source_url` (String, Sensitive) Public HTTPS URL to download and verify into Secondary Storage.
+- `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for VMs installed from this ISO.
 - `url` (String) Legacy external ISO URL (not cached in Secondary Storage). Omit when using source_url or image_file.
 - `vm_id` (String) Optional VM UUID to attach this stored ISO to. Legacy URL-only ISOs cannot be attached.
 

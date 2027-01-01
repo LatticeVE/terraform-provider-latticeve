@@ -52,11 +52,13 @@ resource "latticeve_template" "firecracker_k3s" {
 ### Optional
 
 - `architecture` (String) CPU architecture: amd64 or arm64.
+- `firmware` (String) Default KVM guest firmware mode: bios, uefi, or uefi_secure.
 - `format` (String) Template format: raw or firecracker_ext4.
 - `image_file` (String) Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller.
 - `project_id` (String) Project that owns a project-private template. Omit for a global template.
 - `source_sha256` (String) Optional SHA-256 checksum verified by the controller before a URL import becomes ready.
 - `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file.
+- `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for KVM VMs launched from this template.
 
 ### Read-Only
 
