@@ -257,12 +257,14 @@ func resourceK3sCluster() *schema.Resource {
 		field(kindInt, "cooldown_seconds").optional().computed().validateWith(validation.IntAtLeast(0)).desc("Autoscale cooldown in seconds."),
 		field(kindBool, "auto_upgrade_enabled").optional().computed().desc("Enable automatic k3s patch upgrades."),
 		field(kindString, "upgrade_channel").optional().computed().validateWith(validation.StringInSlice([]string{"stable", "latest", "patch"}, false)).desc("Automatic upgrade channel: stable, latest, or patch."),
+		field(kindBool, "auto_heal_enabled").optional().computed().desc("Enable opt-in automatic replacement of unhealthy nodes (agent-first, 15-minute cooldown; never auto-replaces a sole control-plane server)."),
 		field(kindSetString, "ssh_authorized_keys").optional().forceNew().desc("Raw SSH public keys injected into libvirt nodes. Not supported for Firecracker."),
 		field(kindSetString, "ssh_key_ids").optional().forceNew().desc("Project SSH key UUIDs injected into libvirt nodes. Not supported for Firecracker."),
 		field(kindString, "join_token").computed().sensitive().desc("Initial cluster join token."),
 		field(kindString, "last_scaled_at").computed().desc("Last autoscale timestamp."),
 		field(kindString, "last_scale_reason").computed().desc("Last autoscale reason."),
 		field(kindString, "last_upgraded_at").computed().desc("Last automatic upgrade timestamp."),
+		field(kindString, "last_healed_at").computed().desc("Timestamp of the most recent automatic node healing event."),
 		field(kindString, "api_endpoint").computed().desc("Kubernetes API endpoint."),
 		field(kindBool, "kubeconfig_ready").computed().desc("Whether kubeconfig is available."),
 		field(kindString, "state").computed().desc("Cluster state."),
@@ -296,7 +298,7 @@ func resourceK3sCluster() *schema.Resource {
 		updatePath:    pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{id}/scale"),
 		updateMethod:  "POST",
 		updateWrapper: "cluster",
-		updateFields:  []string{"control_plane_count", "worker_count", "k3s_version", "template_id", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel"},
+		updateFields:  []string{"control_plane_count", "worker_count", "k3s_version", "template_id", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "auto_heal_enabled"},
 		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if err := client.Delete(ctx, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d)); err != nil {
 				if isNotFound(err) {

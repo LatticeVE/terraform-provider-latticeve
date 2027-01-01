@@ -14,7 +14,8 @@ Terraform and OpenTofu provider for [LatticeVE](https://github.com/LatticeVE/Lat
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record`, `latticeve_vpc_dns_records`) and KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_host_pci_devices`, `latticeve_pci_devices`, `latticeve_vm.pci_device_ids`). |
+| `main` / `0.6.x` | `0.6.x` | Adds `auto_heal_enabled` and computed `last_healed_at` to `latticeve_k3s_cluster` and `latticeve_k3s_clusters`. |
+| `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record`, `latticeve_vpc_dns_records`) and KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_host_pci_devices`, `latticeve_pci_devices`, `latticeve_vm.pci_device_ids`). |
 | `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
 | `0.1.0` | `0.1.x` | Initial provider release. |
@@ -107,7 +108,7 @@ The current LatticeVE API does not expose DELETE endpoints for `latticeve_accoun
 
 - `latticeve_vm` sends an `Idempotency-Key` on create, supports in-place `offering_id` resize (stopped non-K3s VMs) via `POST /api/v1/projects/{project_id}/vms/{id}/resize`, accepts `firmware` (`bios`, `uefi`, `uefi_secure`), `tpm_enabled`, and `additional_network_ids`, and deletes through `POST /api/v1/projects/{project_id}/vms/{id}/actions` with `{"action":"delete"}`.
 - `latticeve_vm_nic` manages secondary NICs (`eth1`–`eth7`) attached to existing VMs.
-- `latticeve_k3s_cluster` scales and upgrades through the `/scale` endpoint and supports `auto_upgrade_enabled`, `upgrade_channel` (`stable`, `latest`, or `patch`), and computed `last_upgraded_at`.
+- `latticeve_k3s_cluster` scales and upgrades through the `/scale` endpoint and supports `auto_upgrade_enabled`, `upgrade_channel` (`stable`, `latest`, or `patch`), computed `last_upgraded_at`, opt-in `auto_heal_enabled`, and computed `last_healed_at`.
 - Firecracker K3s clusters do not support SSH keys. Setting `ssh_authorized_keys` or `ssh_key_ids` with `runtime = "firecracker"` is rejected at plan time; when `runtime` is omitted, the controller derives it from the template format.
 - `latticeve_provider_network` starts disabled on creation. Set `state = "enabled"` to activate it.
 - `latticeve_template` accepts an asynchronous `source_url` (public HTTPS, including presigned URLs; optional `source_sha256`) or an `image_file` streamed during creation. URL imports wait for `ready` or `error`. `image_file` must resolve to a regular non-empty file inside the provider working directory and at most 32 GiB.

@@ -73,6 +73,7 @@ resource "latticeve_k3s_cluster" "firecracker" {
 ### Optional
 
 - `architecture` (String) CPU architecture: amd64 or arm64. Inferred from template_id when provided.
+- `auto_heal_enabled` (Boolean) Enable opt-in automatic replacement of unhealthy nodes (agent-first, 15-minute cooldown; never auto-replaces a sole control-plane server).
 - `auto_upgrade_enabled` (Boolean) Enable automatic k3s patch upgrades.
 - `autoscale_enabled` (Boolean) Enable worker autoscaling.
 - `cni` (String) CNI: cilium or flannel.
@@ -99,6 +100,7 @@ resource "latticeve_k3s_cluster" "firecracker" {
 - `join_token` (String, Sensitive) Initial cluster join token.
 - `kubeconfig_ready` (Boolean) Whether kubeconfig is available.
 - `last_error` (String) Last reconciliation error.
+- `last_healed_at` (String) Timestamp of the most recent automatic node healing event.
 - `last_scale_reason` (String) Last autoscale reason.
 - `last_scaled_at` (String) Last autoscale timestamp.
 - `last_upgraded_at` (String) Last automatic upgrade timestamp.

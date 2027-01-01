@@ -386,6 +386,7 @@ func dataSourceK3sClusters() *schema.Resource {
 			field(kindInt, "min_workers"), field(kindInt, "max_workers"), field(kindInt, "scale_up_cpu_percent"),
 			field(kindInt, "scale_down_cpu_percent"), field(kindInt, "cooldown_seconds"),
 			field(kindBool, "auto_upgrade_enabled"), field(kindString, "upgrade_channel"), field(kindString, "last_upgraded_at"),
+			field(kindBool, "auto_heal_enabled"), field(kindString, "last_healed_at"),
 			field(kindString, "api_endpoint"),
 			field(kindBool, "kubeconfig_ready"), field(kindString, "state"), field(kindInt, "desired_generation"),
 			field(kindInt, "observed_generation"), field(kindString, "last_error"), field(kindString, "created_at"), field(kindString, "updated_at"),
