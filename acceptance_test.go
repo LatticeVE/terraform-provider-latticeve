@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -217,7 +218,7 @@ func listValues(items map[string]map[string]any) []map[string]any {
 	sort.Strings(keys)
 	out := make([]map[string]any, 0, len(keys))
 	for _, key := range keys {
-		out = append(out, items[key])
+		out = append(out, maps.Clone(items[key]))
 	}
 	return out
 }
@@ -870,8 +871,9 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		m.vms[id] = obj
+		resp := maps.Clone(obj)
 		m.mu.Unlock()
-		writeJSON(w, http.StatusAccepted, map[string]any{"vm": obj, "job_id": "job-create"})
+		writeJSON(w, http.StatusAccepted, map[string]any{"vm": resp, "job_id": "job-create"})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/vms"):
 		m.mu.Lock()
 		items := listValues(m.vms)
