@@ -38,7 +38,7 @@ resource "latticeve_load_balancer" "web" {
 
 ### Required
 
-- `backends` (Block List, Min: 1) Backend targets. (see [below for nested schema](#nestedblock--backends))
+- `backends` (Block Set, Min: 1) Backend targets. (see [below for nested schema](#nestedblock--backends))
 - `name` (String) Load balancer name.
 - `project_id` (String) Project owning the load balancer.
 - `protocol` (String) Protocol: tcp or udp.

@@ -34,12 +34,14 @@ Manages a cluster-wide off-cluster backup target (S3-compatible object store or 
 - `s3_access_key_id` (String) S3 access key ID.
 - `s3_bucket` (String) S3 bucket name.
 - `s3_ca_cert_pem` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Write-only; not stored in Terraform state. Omit on update to preserve the stored certificate; set to an empty string to clear it.
+- `s3_ca_cert_pem_version` (String) Arbitrary version tag; change to rotate the write-only s3_ca_cert_pem.
 - `s3_endpoint` (String) S3-compatible endpoint URL (http:// or https://). Trailing slashes are trimmed to match the controller.
 - `s3_force_path_style` (Boolean) Use path-style S3 addressing (recommended for MinIO).
 - `s3_insecure_skip_verify` (Boolean) Skip TLS certificate verification for the S3 endpoint.
 - `s3_prefix` (String) Optional S3 key prefix. Leading and trailing slashes are trimmed to match the controller.
 - `s3_region` (String) S3 region (defaults to us-east-1).
 - `s3_secret_access_key` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) S3 secret access key. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret.
+- `s3_secret_access_key_version` (String) Arbitrary version tag; change to rotate the write-only s3_secret_access_key.
 
 ### Read-Only
 

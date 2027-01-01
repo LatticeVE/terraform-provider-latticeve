@@ -25,7 +25,7 @@ func resourceVolume() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
+	res := newResource(resourceConfig{
 		description: "Manages a LatticeVE standalone data volume, optional snapshot clone, and optional instance attachment.",
 		attrs:       attrs,
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
@@ -187,6 +187,19 @@ func resourceVolume() *schema.Resource {
 		},
 		importFields: []string{"project_id"},
 	})
+	res.CustomizeDiff = func(_ context.Context, d *schema.ResourceDiff, _ any) error {
+		if d.Id() == "" || !d.HasChange("size_bytes") {
+			return nil
+		}
+		oldRaw, newRaw := d.GetChange("size_bytes")
+		oldSize, errOld := toInt64(oldRaw)
+		newSize, errNew := toInt64(newRaw)
+		if errOld == nil && errNew == nil && oldSize > 0 && newSize > 0 && newSize < oldSize {
+			return fmt.Errorf("size_bytes cannot be decreased from %d to %d (volume resize is grow-only)", oldSize, newSize)
+		}
+		return nil
+	}
+	return res
 }
 
 func resourceVolumeSnapshot() *schema.Resource {
@@ -362,9 +375,11 @@ func resourceBackupTarget() *schema.Resource {
 		field(kindString, "s3_prefix").optional().normalizeWith(normalizeS3Prefix).desc("Optional S3 key prefix. Leading and trailing slashes are trimmed to match the controller."),
 		field(kindString, "s3_access_key_id").optional().normalizeWith(normalizeTrimSpace).desc("S3 access key ID."),
 		field(kindString, "s3_secret_access_key").optional().sensitive().writeOnly().desc("S3 secret access key. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret."),
+		field(kindString, "s3_secret_access_key_version").optional().notSent().desc("Arbitrary version tag; change to rotate the write-only s3_secret_access_key."),
 		field(kindBool, "s3_force_path_style").optional().computed().desc("Use path-style S3 addressing (recommended for MinIO)."),
 		field(kindBool, "s3_insecure_skip_verify").optional().computed().desc("Skip TLS certificate verification for the S3 endpoint."),
 		field(kindString, "s3_ca_cert_pem").optional().writeOnly().desc("Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Write-only; not stored in Terraform state. Omit on update to preserve the stored certificate; set to an empty string to clear it."),
+		field(kindString, "s3_ca_cert_pem_version").optional().notSent().desc("Arbitrary version tag; change to rotate the write-only s3_ca_cert_pem."),
 		field(kindString, "nfs_server").optional().normalizeWith(normalizeTrimSpace).desc("NFS server hostname or IP address."),
 		field(kindString, "nfs_export_path").optional().normalizeWith(normalizeCleanAbsPath).desc("NFS export path (absolute path). Path is cleaned to match the controller."),
 		field(kindString, "nfs_mount_options").optional().normalizeWith(normalizeTrimSpace).desc("Optional NFS mount options."),

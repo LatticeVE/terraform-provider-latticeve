@@ -74,9 +74,9 @@ The provider rejects non-loopback `http://` endpoints by default, rejects endpoi
 
 ### Secret and state handling
 
-Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_backup_target.s3_secret_access_key`, `latticeve_backup_target.s3_ca_cert_pem`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
+Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_backup_target.s3_secret_access_key`, `latticeve_backup_target.s3_ca_cert_pem`, `latticeve_vpn_tunnel.pre_shared_key`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state. Use their companion `*_version` attributes (e.g. `client_secret_version`, `secret_version`, `password_version`, `pre_shared_key_version`, `s3_secret_access_key_version`, `s3_ca_cert_pem_version`) to trigger standalone secret rotation or replacement.
 
-Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, and `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data` and `latticeve_vpn_tunnel.pre_shared_key`) are stored in Terraform state. Use encrypted remote state and restrict access to it.
+Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, and `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`) are stored in Terraform state. Use encrypted remote state and restrict access to it.
 
 ## Documentation
 

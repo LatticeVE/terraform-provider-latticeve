@@ -56,7 +56,6 @@ resource "latticeve_network" "lan" {
 
 - `dhcp4_enabled` (Boolean) Enable OVN DHCPv4. Defaults to true for VPC subnets and isolated L2 networks with ipv4_cidr, and false for provider-bound L2 bridges (so an external router/DHCP server serves IPs).
 - `dhcp6_enabled` (Boolean) Enable OVN DHCPv6. Defaults to true for VPC subnets and isolated L2 networks with ipv6_prefix, and false for provider-bound L2 bridges.
-- `external_provider_network_id` (String, Deprecated) Deprecated: configure external_provider_network_id on the parent VPC instead.
 - `ipv4_cidr` (String) IPv4 CIDR.
 - `ipv4_gateway` (String) IPv4 gateway.
 - `ipv6_gateway` (String) IPv6 gateway.

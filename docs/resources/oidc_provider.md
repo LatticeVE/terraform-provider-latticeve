@@ -31,22 +31,23 @@ resource "latticeve_oidc_provider" "keycloak" {
 
 ### Required
 
-> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
-
 - `client_id` (String) OAuth client ID.
-- `client_secret` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) OAuth client secret. Write-only; not stored in Terraform state.
 - `issuer` (String) OIDC issuer URL.
 - `name` (String) Provider name.
 - `redirect_url` (String) Callback URL.
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `auth_url` (String) Authorization endpoint override.
+- `client_secret` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) OAuth client secret. Write-only; not stored in Terraform state. Required on create; omit on update to preserve the existing secret.
+- `client_secret_version` (String) Arbitrary version tag; change to rotate the write-only client_secret.
 - `display_name` (String) Display name.
 - `enabled` (Boolean) Enable this provider.
 - `jwks_url` (String) JWKS endpoint override.
 - `preset` (String) Provider preset.
-- `scopes` (List of String) Requested scopes.
+- `scopes` (Set of String) Requested scopes.
 - `token_url` (String) Token endpoint override.
 
 ### Read-Only

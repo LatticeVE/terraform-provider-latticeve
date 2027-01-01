@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 )
 
 func TestAsyncDeletionWaiters(t *testing.T) {
@@ -152,8 +153,8 @@ func TestAlertWebhookRejectsHTTPURL(t *testing.T) {
 
 func TestNetworkResourceVPCConstraints(t *testing.T) {
 	res := resourceNetwork()
-	if ext := res.Schema["external_provider_network_id"]; ext == nil || ext.Deprecated == "" {
-		t.Fatalf("expected external_provider_network_id to be marked deprecated, got %#v", ext)
+	if ext := res.Schema["external_provider_network_id"]; ext != nil {
+		t.Fatalf("expected removed external_provider_network_id on latticeve_network, got %#v", ext)
 	}
 	vpc := res.Schema["vpc_id"]
 	if vpc == nil || len(vpc.ConflictsWith) == 0 {
@@ -162,5 +163,49 @@ func TestNetworkResourceVPCConstraints(t *testing.T) {
 	prov := res.Schema["provider_network_id"]
 	if prov == nil || len(prov.ConflictsWith) == 0 {
 		t.Fatalf("expected provider_network_id ConflictsWith to be set, got %#v", prov)
+	}
+}
+
+func TestVolumeShrinkRejectedAtPlanTime(t *testing.T) {
+	res := resourceVolume()
+	state := &terraform.InstanceState{
+		ID: "11111111-1111-4111-8111-111111111111",
+		Attributes: map[string]string{
+			"id":         "11111111-1111-4111-8111-111111111111",
+			"project_id": "22222222-2222-4222-8222-222222222222",
+			"name":       "data",
+			"format":     "raw",
+			"size_bytes": "21474836480",
+		},
+	}
+	if _, err := res.SimpleDiff(context.Background(), state, terraform.NewResourceConfigRaw(map[string]any{
+		"project_id": "22222222-2222-4222-8222-222222222222",
+		"name":       "data",
+		"format":     "raw",
+		"size_bytes": 10737418240,
+	}), nil); err == nil || !strings.Contains(err.Error(), "grow-only") {
+		t.Fatalf("expected shrink error, got %v", err)
+	}
+	if _, err := res.SimpleDiff(context.Background(), state, terraform.NewResourceConfigRaw(map[string]any{
+		"project_id": "22222222-2222-4222-8222-222222222222",
+		"name":       "data",
+		"format":     "raw",
+		"size_bytes": 32212254720,
+	}), nil); err != nil {
+		t.Fatalf("expected grow to pass, got %v", err)
+	}
+}
+
+func TestOIDCProviderWriteOnlySecretCreateValidation(t *testing.T) {
+	res := resourceOIDCProvider()
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"name":         "sso",
+		"issuer":       "https://idp.example.com",
+		"client_id":    "cid",
+		"redirect_url": "https://ctrl.example.com/auth/callback",
+	})
+	diags := res.CreateContext(context.Background(), d, &Client{})
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "client_secret is required") {
+		t.Fatalf("expected missing client_secret create error, got %v", diags)
 	}
 }

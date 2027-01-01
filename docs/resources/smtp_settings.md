@@ -35,7 +35,7 @@ resource "latticeve_smtp_settings" "main" {
 
 ### Required
 
-- `alert_recipients` (List of String) Alert recipient email addresses.
+- `alert_recipients` (Set of String) Alert recipient email addresses.
 - `enabled` (Boolean) Enable SMTP delivery for invitations and alerts.
 - `from_address` (String) Sender email address. Must be a valid address when enabled.
 - `host` (String) SMTP server hostname.
@@ -51,6 +51,7 @@ resource "latticeve_smtp_settings" "main" {
 - `from_name` (String) Sender display name. Defaults to LatticeVE.
 - `min_alert_severity` (String) Minimum alert severity: info, warning, or critical. Defaults to warning.
 - `password` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) SMTP password. Write-only; not stored in Terraform state. Omit to preserve the existing password.
+- `password_version` (String) Arbitrary version tag; change to rotate the write-only password.
 - `port` (Number) SMTP server port (1-65535). Defaults to 587.
 - `tls_mode` (String) SMTP transport security mode: starttls, tls, or none. Defaults to starttls.
 

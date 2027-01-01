@@ -272,13 +272,13 @@ func dataSourceNetworkProfiles() *schema.Resource {
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
-	ds.DeprecationMessage = "Deprecated: network topology and DHCP/RA are now configured directly on latticeve_network."
+	ds.DeprecationMessage = "Deprecated: configure network topology and DHCP/RA directly on latticeve_network instead."
 	return ds
 }
 
 func dataSourceNetworkOfferings() *schema.Resource {
 	ds := newListDataSource(listDataSourceConfig{
-		description: "Deprecated: use `latticeve_network_profiles` instead. Lists LatticeVE network offerings.",
+		description: "Deprecated: configure network topology and DHCP/RA directly on `latticeve_network` (and list with `latticeve_networks`). Lists LatticeVE network offerings.",
 		parents:     []attrSpec{field(kindString, "project_id").optional().desc("Project UUID; omit for global offerings.")},
 		path:        projectOrGlobalPath("/api/v1/network-offerings", "/api/v1/projects/{project_id}/network-offerings"),
 		wrapper:     "offerings",
@@ -289,7 +289,7 @@ func dataSourceNetworkOfferings() *schema.Resource {
 			field(kindString, "created_at"), field(kindString, "updated_at"),
 		},
 	})
-	ds.DeprecationMessage = "Deprecated: use latticeve_network_profiles instead."
+	ds.DeprecationMessage = "Deprecated: configure network topology and DHCP/RA directly on latticeve_network (and list with latticeve_networks)."
 	return ds
 }
 

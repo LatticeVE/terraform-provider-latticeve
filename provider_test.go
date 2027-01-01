@@ -362,8 +362,23 @@ func TestWriteOnlySecretSchemas(t *testing.T) {
 	if !resourceOIDCProvider().Schema["client_secret"].WriteOnly {
 		t.Error("OIDC client_secret must be write-only")
 	}
+	if resourceOIDCProvider().Schema["client_secret"].Required {
+		t.Error("OIDC client_secret must be optional for updates")
+	}
 	if !resourceSMTPSettings().Schema["password"].WriteOnly {
 		t.Error("SMTP password must be write-only")
+	}
+	if !resourceAlertWebhook().Schema["secret"].WriteOnly {
+		t.Error("alert webhook secret must be write-only")
+	}
+	if !resourceVPNTunnel().Schema["pre_shared_key"].WriteOnly {
+		t.Error("VPN tunnel pre_shared_key must be write-only")
+	}
+	if !resourceBackupTarget().Schema["s3_secret_access_key"].WriteOnly {
+		t.Error("backup target s3_secret_access_key must be write-only")
+	}
+	if !resourceBackupTarget().Schema["s3_ca_cert_pem"].WriteOnly {
+		t.Error("backup target s3_ca_cert_pem must be write-only")
 	}
 	backendConfig := resourceStoragePool().Schema["backend_config"].Elem.(*schema.Resource)
 	if !backendConfig.Schema["ceph_secret"].WriteOnly {

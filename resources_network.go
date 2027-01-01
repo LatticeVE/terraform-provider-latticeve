@@ -175,7 +175,7 @@ func resourceLoadBalancer() *schema.Resource {
 		field(kindString, "vip").required().forceNew().validateWith(validateIPv4Address).desc("Virtual IPv4 address."),
 		field(kindString, "protocol").required().forceNew().validateWith(validation.StringInSlice([]string{"tcp", "udp"}, false)).desc("Protocol: tcp or udp."),
 		field(kindInt, "vip_port").required().forceNew().validateWith(validation.IntBetween(1, 65535)).desc("VIP port (1-65535)."),
-		field(kindListObject, "backends").required().elem(
+		field(kindSetObject, "backends").required().elem(
 			field(kindString, "ip").required().validateWith(validateIPv4Address).desc("Backend IPv4 address."),
 			field(kindInt, "port").required().validateWith(validation.IntBetween(1, 65535)).desc("Backend port."),
 		).desc("Backend targets."),
@@ -246,7 +246,8 @@ func resourceVPNTunnel() *schema.Resource {
 		field(kindString, "peer_cidr").required().forceNew().validateWith(validateIPv4CIDR).desc("Peer IPv4 CIDR."),
 		field(kindString, "ike_policy").optional().computed().forceNew().desc("IKE policy."),
 		field(kindString, "esp_policy").optional().computed().forceNew().desc("ESP policy."),
-		field(kindString, "pre_shared_key").optional().forceNew().sensitive().desc("Pre-shared key. Sensitive and stored in Terraform state because it is ForceNew."),
+		field(kindString, "pre_shared_key").optional().sensitive().writeOnly().desc("Pre-shared key. Write-only; not stored in Terraform state. Change pre_shared_key_version to replace the tunnel with a new key."),
+		field(kindString, "pre_shared_key_version").optional().forceNew().notSent().desc("Arbitrary version tag; change to replace the tunnel and apply a new write-only pre_shared_key."),
 		field(kindBool, "has_psk").computed().desc("Whether a pre-shared key is configured."),
 		field(kindString, "state").computed().desc("Tunnel state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),

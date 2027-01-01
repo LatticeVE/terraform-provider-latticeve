@@ -26,8 +26,8 @@ The LatticeVE provider manages infrastructure and tenancy resources through the 
 ## Security & State Notes
 
 - Non-loopback `http://` endpoints are rejected by default. The provider rejects endpoints with userinfo, query strings, or fragments, and does not follow HTTP redirects, so bearer credentials are not forwarded or downgraded.
-- Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_backup_target.s3_secret_access_key`, `latticeve_backup_target.s3_ca_cert_pem`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
-- Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_vpn_tunnel.pre_shared_key`, `latticeve_template.source_url`) are stored in Terraform state; use encrypted remote state and restrict access to it.
+- Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_backup_target.s3_secret_access_key`, `latticeve_backup_target.s3_ca_cert_pem`, `latticeve_vpn_tunnel.pre_shared_key`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state. Use their companion `*_version` attributes to trigger standalone secret rotation.
+- Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_template.source_url`) are stored in Terraform state; use encrypted remote state and restrict access to it.
 
 ## Create-only Resources
 
