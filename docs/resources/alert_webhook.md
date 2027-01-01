@@ -35,11 +35,12 @@ resource "latticeve_alert_webhook" "ops" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
-- `categories` (List of String) Optional alert categories to filter on (empty delivers all categories).
+- `categories` (Set of String) Optional alert categories to filter on (empty delivers all categories).
 - `clear_secret` (Boolean) Set to true to clear the stored HMAC signing secret. Takes precedence over secret.
 - `enabled` (Boolean) Whether webhook delivery is enabled.
 - `min_severity` (String) Minimum alert severity: info, warning, or critical. Defaults to warning.
 - `secret` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Optional HMAC-SHA256 signing secret. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret.
+- `secret_version` (String) Arbitrary version tag; change to rotate the write-only secret.
 
 ### Read-Only
 

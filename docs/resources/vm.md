@@ -49,7 +49,7 @@ resource "latticeve_vm" "web" {
 - `iso_id` (String) Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id, source_vm_id, and source_snapshot_id.
 - `network_id` (String) Project network UUID.
 - `offering_id` (String) Instance type UUID. Required when launching from template_id or iso_id; optional when cloning from source_vm_id or source_snapshot_id. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes.
-- `pci_device_ids` (List of String) Optional passthrough-enabled host PCI/GPU device UUIDs on the same host (KVM VMs only, up to 8 devices).
+- `pci_device_ids` (Set of String) Optional passthrough-enabled host PCI/GPU device UUIDs on the same host (KVM VMs only, up to 8 devices).
 - `quiesce` (Boolean) When cloning a running KVM VM from source_vm_id, freeze guest filesystems before copying disks. Not supported with source_snapshot_id.
 - `root_disk_bytes` (Number) Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes.
 - `source_snapshot_id` (String) Ready VM snapshot UUID to clone into this VM. Mutually exclusive with template_id, iso_id, and source_vm_id.

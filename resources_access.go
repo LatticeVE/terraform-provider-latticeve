@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -65,20 +66,28 @@ func resourceOIDCProvider() *schema.Resource {
 		field(kindString, "preset").optional().computed().validateWith(validation.StringInSlice([]string{"oidc", "keycloak", "authentik", "okta", "google", "azure"}, false)).desc("Provider preset."),
 		field(kindString, "issuer").required().validateWith(validateHTTPSURL).desc("OIDC issuer URL."),
 		field(kindString, "client_id").required().desc("OAuth client ID."),
-		field(kindString, "client_secret").required().sensitive().writeOnly().desc("OAuth client secret. Write-only; not stored in Terraform state."),
+		field(kindString, "client_secret").optional().sensitive().writeOnly().desc("OAuth client secret. Write-only; not stored in Terraform state. Required on create; omit on update to preserve the existing secret."),
+		field(kindString, "client_secret_version").optional().notSent().desc("Arbitrary version tag; change to rotate the write-only client_secret."),
 		field(kindString, "redirect_url").required().validateWith(validateRedirectURL).desc("Callback URL."),
 		field(kindString, "auth_url").optional().computed().clearIfMissing().validateWith(validateHTTPSURL).desc("Authorization endpoint override."),
 		field(kindString, "token_url").optional().computed().clearIfMissing().validateWith(validateHTTPSURL).desc("Token endpoint override."),
 		field(kindString, "jwks_url").optional().computed().clearIfMissing().validateWith(validateHTTPSURL).desc("JWKS endpoint override."),
-		field(kindListString, "scopes").optional().computed().desc("Requested scopes."),
+		field(kindSetString, "scopes").optional().computed().desc("Requested scopes."),
 		field(kindBool, "enabled").optional().computed().desc("Enable this provider."),
 		field(kindBool, "has_client_secret").computed().desc("Whether a client secret is stored."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
 	return newResource(resourceConfig{
-		description:   "Manages a LatticeVE SSO/OIDC provider.",
-		attrs:         attrs,
+		description: "Manages a LatticeVE SSO/OIDC provider.",
+		attrs:       attrs,
+		preCreate: func(_ context.Context, d *schema.ResourceData, _ *Client) error {
+			secret, _ := writeOnlyString(d, "client_secret")
+			if secret == "" {
+				return fmt.Errorf("client_secret is required when creating an OIDC provider")
+			}
+			return nil
+		},
 		createPath:    pathTemplate("/api/v1/cluster/oidc-providers"),
 		createWrapper: "oidc_provider",
 		readPath:      pathTemplate("/api/v1/cluster/oidc-providers"),

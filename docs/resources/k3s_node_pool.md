@@ -31,7 +31,7 @@ Manages a dedicated worker node pool in a LatticeVE K3s cluster.
 - `max_nodes` (Number) Maximum nodes when autoscaling.
 - `min_nodes` (Number) Minimum nodes when autoscaling.
 - `storage_pool_id` (String) Optional storage pool UUID override.
-- `taints` (Block List) Kubernetes node taints applied to pool nodes. (see [below for nested schema](#nestedblock--taints))
+- `taints` (Block Set) Kubernetes node taints applied to pool nodes. (see [below for nested schema](#nestedblock--taints))
 - `template_id` (String) Optional template UUID override for pool nodes.
 
 ### Read-Only

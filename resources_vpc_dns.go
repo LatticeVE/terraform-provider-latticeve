@@ -14,7 +14,7 @@ func resourceVPCDNSRecord() *schema.Resource {
 		field(kindString, "project_id").required().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project owning the VPC."),
 		field(kindString, "vpc_id").required().forceNew().skipCreate().validateWith(validateUUIDString).desc("VPC UUID containing the DNS record."),
 		field(kindString, "hostname").required().forceNew().desc("DNS hostname (1-253 chars, RFC 1123 labels). Overrides auto-registered internal DNS records with the same hostname."),
-		field(kindListString, "ip_addresses").required().forceNew().desc("One or more IPv4 or IPv6 addresses returned for this hostname (max 16)."),
+		field(kindSetString, "ip_addresses").required().forceNew().desc("One or more IPv4 or IPv6 addresses returned for this hostname (max 16)."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Last update timestamp."),
 	}

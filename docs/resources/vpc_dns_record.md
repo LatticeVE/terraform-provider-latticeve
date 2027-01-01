@@ -18,7 +18,7 @@ Manages a custom internal DNS record served natively by OVN for all subnets in a
 ### Required
 
 - `hostname` (String) DNS hostname (1-253 chars, RFC 1123 labels). Overrides auto-registered internal DNS records with the same hostname.
-- `ip_addresses` (List of String) One or more IPv4 or IPv6 addresses returned for this hostname (max 16).
+- `ip_addresses` (Set of String) One or more IPv4 or IPv6 addresses returned for this hostname (max 16).
 - `project_id` (String) Project owning the VPC.
 - `vpc_id` (String) VPC UUID containing the DNS record.
 

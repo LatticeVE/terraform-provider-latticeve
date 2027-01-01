@@ -3,12 +3,12 @@
 page_title: "latticeve_network_offerings Data Source - latticeve"
 subcategory: ""
 description: |-
-  Deprecated: use latticeve_network_profiles instead. Lists LatticeVE network offerings.
+  Deprecated: configure network topology and DHCP/RA directly on latticeve_network (and list with latticeve_networks). Lists LatticeVE network offerings.
 ---
 
 # latticeve_network_offerings (Data Source)
 
-Deprecated: use `latticeve_network_profiles` instead. Lists LatticeVE network offerings.
+Deprecated: configure network topology and DHCP/RA directly on `latticeve_network` (and list with `latticeve_networks`). Lists LatticeVE network offerings.
 
 ## Example Usage
 

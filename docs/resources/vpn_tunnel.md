@@ -39,9 +39,12 @@ resource "latticeve_vpn_tunnel" "branch" {
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `esp_policy` (String) ESP policy.
 - `ike_policy` (String) IKE policy.
-- `pre_shared_key` (String, Sensitive) Pre-shared key. Sensitive and stored in Terraform state because it is ForceNew.
+- `pre_shared_key` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Pre-shared key. Write-only; not stored in Terraform state. Change pre_shared_key_version to replace the tunnel with a new key.
+- `pre_shared_key_version` (String) Arbitrary version tag; change to replace the tunnel and apply a new write-only pre_shared_key.
 - `protocol` (String) Tunnel protocol: ipsec or wireguard.
 
 ### Read-Only
