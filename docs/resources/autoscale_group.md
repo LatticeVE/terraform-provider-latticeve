@@ -36,14 +36,16 @@ resource "latticeve_autoscale_group" "workers" {
 ### Required
 
 - `name` (String) Group name.
-- `offering_id` (String) Instance type UUID.
+- `offering_id` (String) Instance type UUID. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes.
 - `project_id` (String) Project owning the autoscale group.
 - `template_id` (String) VM template UUID.
 
 ### Optional
 
+- `additional_network_ids` (List of String) Optional additional project network UUIDs in the same zone for multi-NIC VMs (eth1..eth7; up to 7 additional networks). Requires network_id.
 - `cooldown_seconds` (Number) Autoscale cooldown in seconds.
 - `desired_members` (Number) Desired members.
+- `firmware` (String) Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting).
 - `max_members` (Number) Maximum members.
 - `min_members` (Number) Minimum members.
 - `network_id` (String) Project network UUID.
@@ -51,6 +53,7 @@ resource "latticeve_autoscale_group" "workers" {
 - `scale_up_cpu_percent` (Number) Scale-up CPU threshold.
 - `state` (String) Group state: enabled or disabled.
 - `storage_pool_id` (String) Storage pool UUID.
+- `tpm_enabled` (Boolean) Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host).
 
 ### Read-Only
 
