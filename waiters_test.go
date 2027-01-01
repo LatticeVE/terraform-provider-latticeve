@@ -464,3 +464,11 @@ func TestVMCreateWaitsForProvisioningAndError(t *testing.T) {
 		t.Fatalf("expected VM create error diagnostic with detail, got %v", diags)
 	}
 }
+
+func TestVolumeDeviceNameOptionalComputed(t *testing.T) {
+	res := resourceVolume()
+	devSchema := res.Schema["device_name"]
+	if devSchema == nil || !devSchema.Optional || !devSchema.Computed {
+		t.Fatalf("expected latticeve_volume.device_name to be Optional and Computed, got %#v", devSchema)
+	}
+}

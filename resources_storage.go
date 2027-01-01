@@ -19,7 +19,7 @@ func resourceVolume() *schema.Resource {
 		field(kindInt, "size_bytes").optional().computed().validateWith(validateVolumeSize).desc("Volume size in bytes (minimum 1 GiB, multiple of 512). Defaults from the source snapshot when cloning. Resize is grow-only."),
 		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "qcow2"}, false)).desc("Volume format: raw or qcow2."),
 		field(kindString, "vm_id").optional().skipCreate().desc("Optional VM UUID to attach the volume to (running KVM instances hotplug asynchronously)."),
-		field(kindString, "device_name").optional().skipCreate().validateWith(validateDeviceName).desc("Optional device name (vdb-vdz) for attachment."),
+		field(kindString, "device_name").optional().computed().skipCreate().validateWith(validateDeviceName).desc("Optional device name (vdb-vdz) for attachment."),
 		field(kindString, "attached_vm_id").computed().desc("VM UUID the volume is attached to."),
 		field(kindString, "state").computed().desc("Volume state."),
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
