@@ -31,6 +31,12 @@ func TestK3sNodePoolResourceAndDataSource(t *testing.T) {
 				writeProblem(w, http.StatusBadRequest, "bad json")
 				return
 			}
+			for k := range body {
+				if k == "project_id" || k == "cluster_id" {
+					writeProblem(w, http.StatusBadRequest, "unknown field "+k)
+					return
+				}
+			}
 			mu.Lock()
 			pool = map[string]any{
 				"id":                poolID,
@@ -76,12 +82,14 @@ func TestK3sNodePoolResourceAndDataSource(t *testing.T) {
 				writeProblem(w, http.StatusBadRequest, "bad json")
 				return
 			}
-			mu.Lock()
-			for k, v := range body {
+			for k := range body {
 				if k == "project_id" || k == "cluster_id" {
 					writeProblem(w, http.StatusBadRequest, "unknown field "+k)
 					return
 				}
+			}
+			mu.Lock()
+			for k, v := range body {
 				pool[k] = v
 			}
 			out := pool
