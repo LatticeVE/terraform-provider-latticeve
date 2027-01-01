@@ -14,7 +14,7 @@ Terraform and OpenTofu provider for [LatticeVE](https://github.com/LatticeVE/Lat
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record` and `latticeve_vpc_dns_records`). |
+| `main` / `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record`, `latticeve_vpc_dns_records`) and KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_host_pci_devices`, `latticeve_pci_devices`, `latticeve_vm.pci_device_ids`). |
 | `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
 | `0.1.0` | `0.1.x` | Initial provider release. |
@@ -93,7 +93,7 @@ Resources are grouped by LatticeVE API area:
 - **Access, tenancy, and observability:** accounts, account/project members, projects, API keys, SSH keys, OIDC providers, SMTP settings, and alert webhooks
 - **Infrastructure:** zones, hosts, storage pools, provider networks, networks, network profiles (`latticeve_network_profile`; `latticeve_network_offering` is deprecated), templates, instance types (`latticeve_instance_type`; `latticeve_vm_offering` is deprecated), and ISOs
 - **Networking:** VPCs, VPC routes, VPC peerings, VPC DNS records (`latticeve_vpc_dns_record`), security groups and rules, floating IPs, load balancers, port forwarding, VPN tunnels, and BGP peers
-- **Compute, storage, and K3s:** VMs (including in-place `offering_id` resize, `firmware`, `tpm_enabled`, and `additional_network_ids`), secondary VM NICs (`latticeve_vm_nic`), instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
+- **Compute, storage, and K3s:** VMs (including in-place `offering_id` resize, `firmware`, `tpm_enabled`, `additional_network_ids`, and `pci_device_ids`), secondary VM NICs (`latticeve_vm_nic`), host/VM PCI/GPU passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`), instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
 
 List data sources cover the corresponding resources (plus `latticeve_ports` for OVN port and dual-stack IP inspection). `latticeve_vms` and `latticeve_load_balancers` support filtering by `k3s_cluster_id`, and `latticeve_templates` supports filtering by `official_k3s_only`, `k3s_version`, and `format`.
 
