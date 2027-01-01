@@ -71,6 +71,7 @@ type mockAPI struct {
 	peerings         map[string]map[string]any
 	k3sClusters      map[string]map[string]any
 	k3sNodePools     map[string]map[string]any
+	backupTargets    map[string]map[string]any
 	instanceGroups   map[string]map[string]any
 	affinityGroups   map[string]map[string]any
 	autoscaleGroups  map[string]map[string]any
@@ -113,6 +114,7 @@ func newMockAPI() *mockAPI {
 		peerings:         map[string]map[string]any{},
 		k3sClusters:      map[string]map[string]any{},
 		k3sNodePools:     map[string]map[string]any{},
+		backupTargets:    map[string]map[string]any{},
 		instanceGroups:   map[string]map[string]any{},
 		affinityGroups:   map[string]map[string]any{},
 		autoscaleGroups:  map[string]map[string]any{},
@@ -1297,6 +1299,69 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(m.k3sNodePools, id)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusAccepted, map[string]any{"node_pool": map[string]any{"id": id, "state": "deleting"}})
+	case r.Method == http.MethodPost && path == "/api/v1/backup-targets":
+		body, ok := decodeBody(w, r, "name", "description", "kind", "enabled", "is_default", "s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key_id", "s3_secret_access_key", "s3_force_path_style", "s3_insecure_skip_verify", "s3_ca_cert_pem", "nfs_server", "nfs_export_path", "nfs_mount_options", "nfs_local_path")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "name": body["name"], "kind": body["kind"],
+			"enabled": true, "is_default": false, "s3_region": "us-east-1",
+			"has_secret_key":      body["s3_secret_access_key"] != nil && body["s3_secret_access_key"] != "",
+			"s3_force_path_style": true, "s3_insecure_skip_verify": false,
+			"has_ca_cert": body["s3_ca_cert_pem"] != nil && body["s3_ca_cert_pem"] != "",
+			"created_at":  "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
+		}
+		for _, k := range []string{"description", "enabled", "is_default", "s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key_id", "s3_force_path_style", "s3_insecure_skip_verify", "nfs_server", "nfs_export_path", "nfs_mount_options", "nfs_local_path"} {
+			if v, ok := body[k]; ok {
+				obj[k] = v
+			}
+		}
+		m.backupTargets[id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"backup_target": obj})
+	case r.Method == http.MethodGet && path == "/api/v1/backup-targets":
+		m.mu.Lock()
+		items := []any{}
+		for _, item := range m.backupTargets {
+			items = append(items, item)
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"backup_targets": items})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/backup-targets/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		obj := m.backupTargets[id]
+		m.mu.Unlock()
+		if obj == nil {
+			writeProblem(w, http.StatusNotFound, "backup target not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"backup_target": obj})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/backup-targets/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		body, ok := decodeBody(w, r, "name", "description", "enabled", "is_default", "s3_endpoint", "s3_region", "s3_bucket", "s3_prefix", "s3_access_key_id", "s3_secret_access_key", "s3_force_path_style", "s3_insecure_skip_verify", "s3_ca_cert_pem", "nfs_server", "nfs_export_path", "nfs_mount_options", "nfs_local_path")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.backupTargets[id]
+		for k, v := range body {
+			if k == "s3_secret_access_key" || k == "s3_ca_cert_pem" {
+				continue
+			}
+			obj[k] = v
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"backup_target": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/backup-targets/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.backupTargets, id)
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/k3s-clusters"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
@@ -2610,6 +2675,20 @@ data "latticeve_pci_devices" "all" {
 
 data "latticeve_secondary_storage" "current" {}
 
+resource "latticeve_backup_target" "test" {
+  name                 = "minio-backups"
+  kind                 = "s3"
+  is_default           = true
+  s3_endpoint          = "https://minio.lab.internal:9000"
+  s3_bucket            = "latticeve-backups"
+  s3_access_key_id     = "minioadmin"
+  s3_secret_access_key = "test-secret"
+}
+
+data "latticeve_backup_targets" "all" {
+  target_id = latticeve_backup_target.test.id
+}
+
 resource "latticeve_vpc_route" "test" {
   project_id       = latticeve_project.test.id
   vpc_id           = latticeve_vpc.a.id
@@ -2926,6 +3005,10 @@ output "secondary_storage_state" {
   value = data.latticeve_secondary_storage.current.state
 }
 
+output "backup_targets_count" {
+  value = length(data.latticeve_backup_targets.all.items)
+}
+
 output "host_pci_passthrough" {
   value = latticeve_host_pci_device.test.passthrough_enabled
 }
@@ -3105,6 +3188,7 @@ output "data_oidc_providers_count" {
 	expectOutput("vm_tpm_enabled", true)
 	expectOutput("vm_nic_mac", "02:00:00:00:00:02")
 	expectOutput("secondary_storage_state", "ready")
+	expectOutput("backup_targets_count", 1)
 	expectOutput("host_pci_passthrough", true)
 	expectOutput("vm_pci_address", "0000:01:00.0")
 	expectOutput("data_host_pci_devices_count", 1)

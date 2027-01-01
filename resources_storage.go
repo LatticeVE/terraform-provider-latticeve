@@ -347,3 +347,54 @@ func resourceSnapshotPolicy() *schema.Resource {
 		importFields:  []string{"project_id"},
 	})
 }
+
+func resourceBackupTarget() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Backup target name."),
+		field(kindString, "description").optional().validateWith(validateText(512, false)).desc("Optional backup target description."),
+		field(kindString, "kind").required().forceNew().validateWith(validation.StringInSlice([]string{"s3", "nfs"}, false)).desc("Backup target backend kind: s3 or nfs."),
+		field(kindBool, "enabled").optional().computed().desc("Whether this backup target is enabled."),
+		field(kindBool, "is_default").optional().computed().desc("Set as the default backup target."),
+		field(kindString, "s3_endpoint").optional().desc("S3-compatible endpoint URL (http:// or https://)."),
+		field(kindString, "s3_region").optional().computed().desc("S3 region (defaults to us-east-1)."),
+		field(kindString, "s3_bucket").optional().desc("S3 bucket name."),
+		field(kindString, "s3_prefix").optional().desc("Optional S3 key prefix."),
+		field(kindString, "s3_access_key_id").optional().desc("S3 access key ID."),
+		field(kindString, "s3_secret_access_key").optional().sensitive().writeOnly().desc("S3 secret access key. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret."),
+		field(kindBool, "s3_force_path_style").optional().computed().desc("Use path-style S3 addressing (recommended for MinIO)."),
+		field(kindBool, "s3_insecure_skip_verify").optional().computed().desc("Skip TLS certificate verification for the S3 endpoint."),
+		field(kindString, "s3_ca_cert_pem").optional().sensitive().inputOnly().desc("Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Omit on update to preserve."),
+		field(kindString, "nfs_server").optional().desc("NFS server hostname or IP address."),
+		field(kindString, "nfs_export_path").optional().desc("NFS export path (absolute path)."),
+		field(kindString, "nfs_mount_options").optional().desc("Optional NFS mount options."),
+		field(kindString, "nfs_local_path").optional().desc("Optional mounted local NFS directory on the controller."),
+		field(kindBool, "has_secret_key").computed().desc("True when an S3 secret access key is stored."),
+		field(kindBool, "has_ca_cert").computed().desc("True when a custom S3 CA certificate bundle is stored."),
+		field(kindString, "last_tested_at").computed().desc("Timestamp of the last connectivity test."),
+		field(kindBool, "last_test_ok").computed().desc("Result of the last connectivity test."),
+		field(kindString, "last_test_message").computed().desc("Message from the last connectivity test."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a cluster-wide off-cluster backup target (S3-compatible object store or dedicated NFS export).",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/backup-targets"),
+		createWrapper: "backup_target",
+		readPath:      pathTemplate("/api/v1/backup-targets/{id}"),
+		readWrapper:   "backup_target",
+		readSingle:    true,
+		updatePath:    pathTemplate("/api/v1/backup-targets/{id}"),
+		updateMethod:  "PATCH",
+		updateWrapper: "backup_target",
+		updateFields: []string{
+			"name", "description", "enabled", "is_default",
+			"s3_endpoint", "s3_region", "s3_bucket", "s3_prefix",
+			"s3_access_key_id", "s3_secret_access_key", "s3_force_path_style",
+			"s3_insecure_skip_verify", "s3_ca_cert_pem",
+			"nfs_server", "nfs_export_path", "nfs_mount_options", "nfs_local_path",
+		},
+		deletePath: pathTemplate("/api/v1/backup-targets/{id}"),
+	})
+}

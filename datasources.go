@@ -736,3 +736,25 @@ func dataSourceSecondaryStorage() *schema.Resource {
 		},
 	}
 }
+
+func dataSourceBackupTargets() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists configured off-cluster backup targets (S3-compatible object stores and dedicated NFS exports).",
+		idFilter:    "target_id",
+		path:        pathTemplate("/api/v1/backup-targets"),
+		wrapper:     "backup_targets",
+		items: []attrSpec{
+			field(kindString, "id"), field(kindString, "name"), field(kindString, "description"),
+			field(kindString, "kind"), field(kindBool, "enabled"), field(kindBool, "is_default"),
+			field(kindString, "s3_endpoint"), field(kindString, "s3_region"), field(kindString, "s3_bucket"),
+			field(kindString, "s3_prefix"), field(kindString, "s3_access_key_id"),
+			field(kindBool, "has_secret_key"), field(kindBool, "s3_force_path_style"),
+			field(kindBool, "s3_insecure_skip_verify"), field(kindBool, "has_ca_cert"),
+			field(kindString, "nfs_server"), field(kindString, "nfs_export_path"),
+			field(kindString, "nfs_mount_options"), field(kindString, "nfs_local_path"),
+			field(kindString, "last_tested_at"), field(kindBool, "last_test_ok"),
+			field(kindString, "last_test_message"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
