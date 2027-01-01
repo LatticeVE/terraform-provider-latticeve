@@ -78,6 +78,10 @@ func TestK3sNodePoolResourceAndDataSource(t *testing.T) {
 			}
 			mu.Lock()
 			for k, v := range body {
+				if k == "project_id" || k == "cluster_id" {
+					writeProblem(w, http.StatusBadRequest, "unknown field "+k)
+					return
+				}
 				pool[k] = v
 			}
 			out := pool

@@ -70,6 +70,7 @@ type mockAPI struct {
 	routes           map[string]map[string]any
 	peerings         map[string]map[string]any
 	k3sClusters      map[string]map[string]any
+	k3sNodePools     map[string]map[string]any
 	instanceGroups   map[string]map[string]any
 	affinityGroups   map[string]map[string]any
 	autoscaleGroups  map[string]map[string]any
@@ -111,6 +112,7 @@ func newMockAPI() *mockAPI {
 		routes:           map[string]map[string]any{},
 		peerings:         map[string]map[string]any{},
 		k3sClusters:      map[string]map[string]any{},
+		k3sNodePools:     map[string]map[string]any{},
 		instanceGroups:   map[string]map[string]any{},
 		affinityGroups:   map[string]map[string]any{},
 		autoscaleGroups:  map[string]map[string]any{},
@@ -1230,6 +1232,71 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(m.peerings, id)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusAccepted, map[string]any{"vpc_peering": map[string]any{"id": id, "state": "deleting"}})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/node-pools"):
+		parts := strings.Split(path, "/")
+		projectID, clusterID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "name", "offering_id", "architecture", "template_id", "storage_pool_id", "desired_count", "autoscale_enabled", "min_nodes", "max_nodes", "labels", "taints")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "cluster_id": clusterID,
+			"name": body["name"], "offering_id": body["offering_id"],
+			"architecture": "amd64", "desired_count": 1, "ready_count": 0,
+			"autoscale_enabled": false, "min_nodes": 0, "max_nodes": 5,
+			"state": "ready", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+		}
+		for _, key := range []string{"architecture", "template_id", "storage_pool_id", "desired_count", "autoscale_enabled", "min_nodes", "max_nodes", "labels", "taints"} {
+			if value, ok := body[key]; ok {
+				obj[key] = value
+			}
+		}
+		m.k3sNodePools[id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"node_pool": obj})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/node-pools"):
+		parts := strings.Split(path, "/")
+		clusterID := parts[6]
+		m.mu.Lock()
+		items := []any{}
+		for _, pool := range m.k3sNodePools {
+			if pool["cluster_id"] == clusterID {
+				items = append(items, pool)
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"node_pools": items})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/node-pools/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		obj := m.k3sNodePools[id]
+		m.mu.Unlock()
+		if obj == nil {
+			writeProblem(w, http.StatusNotFound, "node pool not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"node_pool": obj})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/node-pools/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		body, ok := decodeBody(w, r, "desired_count", "autoscale_enabled", "min_nodes", "max_nodes", "labels", "taints")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.k3sNodePools[id]
+		for key, value := range body {
+			obj[key] = value
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"node_pool": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/node-pools/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.k3sNodePools, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusAccepted, map[string]any{"node_pool": map[string]any{"id": id, "state": "deleting"}})
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/k3s-clusters"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
@@ -2572,6 +2639,22 @@ resource "latticeve_k3s_cluster" "test" {
   upgrade_channel           = "patch"
 }
 
+resource "latticeve_k3s_node_pool" "test" {
+  project_id    = latticeve_project.test.id
+  cluster_id    = latticeve_k3s_cluster.test.id
+  name          = "gpu"
+  offering_id   = latticeve_vm_offering.test.id
+  desired_count = 1
+  labels = {
+    workload = "gpu"
+  }
+  taints {
+    key    = "dedicated"
+    value  = "gpu"
+    effect = "NoSchedule"
+  }
+}
+
 resource "latticeve_instance_group" "test" {
   project_id = latticeve_project.test.id
   name       = "ig"
@@ -2732,6 +2815,12 @@ data "latticeve_k3s_clusters" "all" {
   depends_on = [latticeve_k3s_cluster.test]
 }
 
+data "latticeve_k3s_node_pools" "filtered" {
+  project_id = latticeve_project.test.id
+  cluster_id = latticeve_k3s_cluster.test.id
+  pool_id    = latticeve_k3s_node_pool.test.id
+}
+
 data "latticeve_instance_groups" "all" {
   project_id = latticeve_project.test.id
   depends_on = [latticeve_instance_group.test]
@@ -2799,6 +2888,10 @@ output "k3s_upgrade_channel" {
 
 output "k3s_nodes_count" {
   value = length(latticeve_k3s_cluster.test.nodes)
+}
+
+output "k3s_node_pool_filtered_count" {
+  value = length(data.latticeve_k3s_node_pools.filtered.items)
 }
 
 output "instance_group_vm_count" {
@@ -3031,6 +3124,7 @@ output "data_oidc_providers_count" {
 	expectOutput("data_network_offerings_count", 2)
 	expectOutput("data_vpc_peerings_count", 1)
 	expectOutput("data_k3s_clusters_count", 1)
+	expectOutput("k3s_node_pool_filtered_count", 1)
 	expectOutput("data_instance_groups_count", 1)
 	expectOutput("data_affinity_groups_count", 1)
 	expectOutput("data_autoscale_groups_count", 1)
