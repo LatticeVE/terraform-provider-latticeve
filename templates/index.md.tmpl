@@ -12,7 +12,7 @@ The LatticeVE provider manages infrastructure and tenancy resources through the 
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.6.x` | `0.6.x` | Adds `auto_heal_enabled` and computed `last_healed_at` to `latticeve_k3s_cluster` and `latticeve_k3s_clusters`. |
+| `main` / `0.6.x` | `0.6.x` | Adds `auto_heal_enabled` and `last_healed_at` to `latticeve_k3s_cluster`/`latticeve_k3s_clusters`, plus `latticeve_k3s_node_pool` and `latticeve_k3s_node_pools` for multiple worker node pools. |
 | `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record`, `latticeve_vpc_dns_records`) and KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_host_pci_devices`, `latticeve_pci_devices`, `latticeve_vm.pci_device_ids`). |
 | `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |

@@ -394,6 +394,31 @@ func dataSourceK3sClusters() *schema.Resource {
 	})
 }
 
+func dataSourceK3sNodePools() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists worker node pools for a LatticeVE K3s cluster.",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "cluster_id").required().desc("K3s cluster UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{cluster_id}/node-pools"),
+		wrapper: "node_pools",
+		items: []attrSpec{
+			idAttr(), field(kindString, "cluster_id"), field(kindString, "project_id"),
+			field(kindString, "name"), field(kindString, "offering_id"), field(kindString, "architecture"),
+			field(kindString, "template_id"), field(kindString, "storage_pool_id"),
+			field(kindInt, "desired_count"), field(kindInt, "ready_count"),
+			field(kindBool, "autoscale_enabled"), field(kindInt, "min_nodes"), field(kindInt, "max_nodes"),
+			field(kindString, "last_scaled_at"), field(kindString, "last_scale_reason"),
+			field(kindMapString, "labels"),
+			field(kindListObject, "taints").elem(
+				field(kindString, "key"), field(kindString, "value"), field(kindString, "effect"),
+			),
+			field(kindString, "state"), field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+	})
+}
+
 func dataSourceSSHKeys() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
 		description: "Lists LatticeVE project SSH keys.",

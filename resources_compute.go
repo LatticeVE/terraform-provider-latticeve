@@ -328,6 +328,59 @@ func resourceK3sCluster() *schema.Resource {
 	return res
 }
 
+func resourceK3sNodePool() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").required().forceNew().validateWith(validateUUIDString).desc("Project UUID."),
+		field(kindString, "cluster_id").required().forceNew().validateWith(validateUUIDString).desc("Owning K3s cluster UUID."),
+		field(kindString, "name").required().forceNew().desc("Node pool name (lowercase DNS label, 1-63 chars)."),
+		field(kindString, "offering_id").required().forceNew().validateWith(validateUUIDString).desc("Instance type UUID for pool nodes."),
+		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("Node CPU architecture: amd64 or arm64."),
+		field(kindString, "template_id").optional().computed().forceNew().validateWith(validateUUIDString).desc("Optional template UUID override for pool nodes."),
+		field(kindString, "storage_pool_id").optional().computed().forceNew().validateWith(validateUUIDString).desc("Optional storage pool UUID override."),
+		field(kindInt, "desired_count").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Desired number of worker nodes in this pool."),
+		field(kindBool, "autoscale_enabled").optional().computed().desc("Enable autoscaling for this pool."),
+		field(kindInt, "min_nodes").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Minimum nodes when autoscaling."),
+		field(kindInt, "max_nodes").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Maximum nodes when autoscaling."),
+		field(kindMapString, "labels").optional().computed().desc("Kubernetes node labels applied to pool nodes."),
+		field(kindListObject, "taints").optional().computed().elem(
+			field(kindString, "key").required().desc("Taint key."),
+			field(kindString, "value").optional().desc("Optional taint value."),
+			field(kindString, "effect").required().validateWith(validation.StringInSlice([]string{"NoSchedule", "PreferNoSchedule", "NoExecute"}, false)).desc("Taint effect."),
+		).desc("Kubernetes node taints applied to pool nodes."),
+		field(kindInt, "ready_count").computed().desc("Number of ready nodes in this pool."),
+		field(kindString, "state").computed().desc("Node pool state."),
+		field(kindString, "last_scaled_at").computed().desc("Timestamp of the last autoscaling action."),
+		field(kindString, "last_scale_reason").computed().desc("Reason for the last autoscaling action."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a dedicated worker node pool in a LatticeVE K3s cluster.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{cluster_id}/node-pools"),
+		createWrapper: "node_pool",
+		readPath:      pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{cluster_id}/node-pools/{id}"),
+		readWrapper:   "node_pool",
+		readSingle:    true,
+		updatePath:    pathTemplate("/api/v1/projects/{project_id}/k3s-clusters/{cluster_id}/node-pools/{id}"),
+		updateMethod:  "PATCH",
+		updateWrapper: "node_pool",
+		updateFields:  []string{"desired_count", "autoscale_enabled", "min_nodes", "max_nodes", "labels", "taints"},
+		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			path := resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{cluster_id}/node-pools/{id}", d)
+			if err := client.Delete(ctx, path); err != nil {
+				if isNotFound(err) {
+					return nil
+				}
+				return err
+			}
+			return waitForSingleDeletion(ctx, client, path, "node_pool", d.Id())
+		},
+		importFields: []string{"project_id", "cluster_id"},
+	})
+}
+
 func k3sRead(attrs []attrSpec) func(context.Context, *schema.ResourceData, *Client) (bool, error) {
 	return func(ctx context.Context, d *schema.ResourceData, client *Client) (bool, error) {
 		data, err := client.Get(ctx, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d), nil)

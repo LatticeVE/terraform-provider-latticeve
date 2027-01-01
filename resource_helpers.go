@@ -20,6 +20,7 @@ const (
 	kindListString
 	kindSetString
 	kindMapInt
+	kindMapString
 	kindListObject
 	kindSetObject
 )
@@ -121,7 +122,7 @@ func schemaType(kind fieldKind) schema.ValueType {
 		return schema.TypeList
 	case kindSetString, kindSetObject:
 		return schema.TypeSet
-	case kindMapInt:
+	case kindMapInt, kindMapString:
 		return schema.TypeMap
 	default:
 		return schema.TypeString
@@ -158,6 +159,8 @@ func buildSchema(attrs []attrSpec) map[string]*schema.Schema {
 			s.Elem = &schema.Schema{Type: schema.TypeString}
 		case kindMapInt:
 			s.Elem = &schema.Schema{Type: schema.TypeInt}
+		case kindMapString:
+			s.Elem = &schema.Schema{Type: schema.TypeString}
 		case kindListObject, kindSetObject:
 			s.Elem = &schema.Resource{Schema: buildSchema(a.elemFields)}
 		}
