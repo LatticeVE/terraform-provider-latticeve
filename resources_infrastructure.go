@@ -374,20 +374,21 @@ func resourceTemplate() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").optional().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project that owns a project-private template. Omit for a global template."),
 		field(kindString, "name").required().forceNew().desc("Template name."),
-		field(kindString, "image_ref").required().forceNew().validateWith(validateText(2048, true)).desc("Image reference."),
-		field(kindString, "os_type").required().forceNew().validateWith(validateText(128, true)).desc("Operating system type."),
+		field(kindString, "image_ref").optional().computed().forceNew().validateWith(validateText(2048, true)).desc("Image reference (required for image_file or source_url)."),
+		field(kindString, "os_type").optional().computed().forceNew().validateWith(validateText(128, true)).desc("Operating system type (required for image_file or source_url; defaults to linux for VM/snapshot exports)."),
 		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4."),
 		field(kindString, "architecture").optional().forceNew().defaultVal("amd64").validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64."),
 		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Default KVM guest firmware mode: bios, uefi, or uefi_secure."),
 		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Enable emulated vTPM 2.0 by default for KVM VMs launched from this template."),
-		field(kindInt, "minimum_cpus").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs."),
-		field(kindInt, "minimum_memory_bytes").required().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes."),
+		field(kindInt, "minimum_cpus").optional().computed().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs (required for image_file or source_url)."),
+		field(kindInt, "minimum_memory_bytes").optional().computed().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes (required for image_file or source_url)."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
-		field(kindString, "source_url").optional().forceNew().sensitive().validateWith(validateTemplateSourceURL).desc("Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file."),
+		field(kindString, "source_url").optional().forceNew().sensitive().validateWith(validateTemplateSourceURL).desc("Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file, source_vm_id, and source_snapshot_id."),
 		field(kindString, "source_sha256").optional().forceNew().validateWith(validateSHA256Hex).desc("Optional SHA-256 checksum verified by the controller before a URL import becomes ready."),
 		field(kindInt, "raw_size_bytes").computed().desc("Imported raw image size."),
 		field(kindString, "raw_sha256").computed().desc("Imported raw image SHA-256."),
-		field(kindString, "source_vm_id").computed().desc("Source VM UUID if this template was exported from a stopped instance."),
+		field(kindString, "source_vm_id").optional().computed().forceNew().validateWith(validateUUIDString).desc("Source stopped VM UUID to export into Secondary Storage as a reusable template. Requires project_id."),
+		field(kindString, "source_snapshot_id").optional().forceNew().inputOnly().validateWith(validateUUIDString).desc("Ready VM snapshot UUID to export into Secondary Storage without stopping the live VM. Requires project_id."),
 		field(kindString, "import_error").computed().desc("Bounded safe error for a failed URL import."),
 		field(kindBool, "official_k3s").computed().desc("True for templates managed from the official LatticeVE K3s image catalog."),
 		field(kindString, "k3s_version").computed().desc("K3s version embedded in an official K3s image template."),
@@ -403,15 +404,72 @@ func resourceTemplate() *schema.Resource {
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			imageFile := strings.TrimSpace(toString(d.Get("image_file")))
 			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))
-			if imageFile != "" && sourceURL != "" {
-				return fmt.Errorf("image_file and source_url are mutually exclusive")
+			sourceVMID := strings.TrimSpace(toString(d.Get("source_vm_id")))
+			sourceSnapID := strings.TrimSpace(toString(d.Get("source_snapshot_id")))
+			modes := 0
+			for _, v := range []string{imageFile, sourceURL, sourceVMID, sourceSnapID} {
+				if v != "" {
+					modes++
+				}
 			}
-			if imageFile == "" && sourceURL == "" {
-				return fmt.Errorf("either image_file or source_url must be set when creating a template")
+			if modes != 1 {
+				return fmt.Errorf("exactly one of image_file, source_url, source_vm_id, or source_snapshot_id must be set")
 			}
 			projectID := toString(d.Get("project_id"))
 			if projectID != "" && !validUUID(projectID) {
 				return fmt.Errorf("project_id must be a UUID")
+			}
+			if sourceVMID != "" || sourceSnapID != "" {
+				if projectID == "" {
+					return fmt.Errorf("project_id is required when exporting a template from source_vm_id or source_snapshot_id")
+				}
+				payload := map[string]any{
+					"name": toString(d.Get("name")),
+				}
+				if v := strings.TrimSpace(toString(d.Get("os_type"))); v != "" {
+					payload["os_type"] = v
+				}
+				if v := strings.TrimSpace(toString(d.Get("architecture"))); v != "" {
+					payload["architecture"] = v
+				}
+				if v := d.Get("minimum_cpus").(int); v > 0 {
+					payload["minimum_cpus"] = v
+				}
+				if v := d.Get("minimum_memory_bytes").(int); v > 0 {
+					payload["minimum_memory_bytes"] = v
+				}
+				var path string
+				if sourceVMID != "" {
+					path = resolvePath("/api/v1/projects/{project_id}/vms/", d) + sourceVMID + "/create-template"
+				} else {
+					path = resolvePath("/api/v1/projects/{project_id}/vm-snapshots/", d) + sourceSnapID + "/create-template"
+				}
+				data, err := client.Post(ctx, path, payload, nil)
+				if err != nil {
+					return err
+				}
+				template, err := unwrapObject(data, "template")
+				if err != nil {
+					return err
+				}
+				id, err := requireResourceID(template, "template")
+				if err != nil {
+					return err
+				}
+				d.SetId(id)
+				if err := setAttrs(d, attrs, template); err != nil {
+					return err
+				}
+				if toString(template["state"]) != "ready" {
+					if _, err := waitForTemplateReady(ctx, client, d); err != nil {
+						return fmt.Errorf("template %s export failed: %w", id, err)
+					}
+				}
+				return nil
+			}
+			if strings.TrimSpace(toString(d.Get("image_ref"))) == "" || strings.TrimSpace(toString(d.Get("os_type"))) == "" ||
+				d.Get("minimum_cpus").(int) < 1 || d.Get("minimum_memory_bytes").(int) < 1 {
+				return fmt.Errorf("image_ref, os_type, minimum_cpus, and minimum_memory_bytes are required for image_file or source_url")
 			}
 			var image *os.File
 			var imageInfo os.FileInfo
@@ -496,8 +554,27 @@ func resourceTemplate() *schema.Resource {
 	})
 	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
 		if d.Id() == "" {
-			if strings.TrimSpace(toString(d.Get("image_file"))) == "" && strings.TrimSpace(toString(d.Get("source_url"))) == "" {
-				return fmt.Errorf("either image_file or source_url must be set when creating a template")
+			modes := 0
+			unknown := false
+			for _, k := range []string{"image_file", "source_url", "source_vm_id", "source_snapshot_id"} {
+				if !d.NewValueKnown(k) {
+					unknown = true
+					continue
+				}
+				if strings.TrimSpace(toString(d.Get(k))) != "" {
+					modes++
+				}
+			}
+			if !unknown && modes != 1 {
+				return fmt.Errorf("exactly one of image_file, source_url, source_vm_id, or source_snapshot_id must be set")
+			}
+			if modes > 1 {
+				return fmt.Errorf("exactly one of image_file, source_url, source_vm_id, or source_snapshot_id must be set")
+			}
+			if strings.TrimSpace(toString(d.Get("source_vm_id"))) != "" || strings.TrimSpace(toString(d.Get("source_snapshot_id"))) != "" {
+				if d.NewValueKnown("project_id") && strings.TrimSpace(toString(d.Get("project_id"))) == "" {
+					return fmt.Errorf("project_id is required when exporting a template from source_vm_id or source_snapshot_id")
+				}
 			}
 		}
 		return nil

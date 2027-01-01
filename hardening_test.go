@@ -102,7 +102,7 @@ func TestTemplateRequiresImageOrSourceURLOnCreate(t *testing.T) {
 	_ = d.Set("minimum_memory_bytes", 1073741824)
 	client := &Client{endpoint: "http://127.0.0.1:1", apiKey: "lve_ak_test", httpClient: &http.Client{}}
 	diags := res.CreateContext(context.Background(), d, client)
-	if !diags.HasError() || !strings.Contains(diags[0].Summary, "image_file or source_url") {
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "image_file, source_url, source_vm_id, or source_snapshot_id") {
 		t.Fatalf("expected missing image_file/source_url error, got %#v", diags)
 	}
 }

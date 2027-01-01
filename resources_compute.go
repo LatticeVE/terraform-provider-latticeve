@@ -15,10 +15,14 @@ func resourceVM() *schema.Resource {
 		idAttr(),
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the VM."),
 		field(kindString, "name").required().forceNew().desc("VM name."),
-		field(kindString, "template_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot template UUID. Mutually exclusive with iso_id."),
-		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").inputOnly().desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id."),
+		field(kindString, "template_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").desc("Boot template UUID. Mutually exclusive with iso_id, source_vm_id, and source_snapshot_id."),
+		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id, source_vm_id, and source_snapshot_id."),
+		field(kindString, "source_vm_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().validateWith(validateUUIDString).desc("Source VM UUID to clone directly from (stopped VMs or running KVM VMs). Mutually exclusive with template_id, iso_id, and source_snapshot_id."),
+		field(kindString, "source_snapshot_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().validateWith(validateUUIDString).desc("Ready VM snapshot UUID to clone into this VM. Mutually exclusive with template_id, iso_id, and source_vm_id."),
+		field(kindBool, "include_volumes").optional().forceNew().inputOnly().desc("When cloning from source_vm_id, also clone attached data volumes."),
+		field(kindBool, "quiesce").optional().forceNew().inputOnly().desc("When cloning a running KVM VM from source_vm_id, freeze guest filesystems before copying disks."),
 		field(kindString, "mounted_iso_id").computed().jsonName("iso_id").desc("Currently mounted CD-ROM ISO UUID, if any. This reflects runtime attachment/detachment and does not trigger replacement."),
-		field(kindString, "offering_id").required().desc("Instance type UUID. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes."),
+		field(kindString, "offering_id").optional().computed().desc("Instance type UUID. Required when launching from template_id or iso_id; optional when cloning from source_vm_id or source_snapshot_id. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes."),
 		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting)."),
 		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host)."),
 		field(kindListString, "additional_network_ids").optional().forceNew().inputOnly().desc("Optional additional project network UUIDs in the same zone for multi-NIC VMs (eth1..eth7; up to 7 additional networks). Requires network_id."),
@@ -53,14 +57,117 @@ func resourceVM() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:      "Manages a LatticeVE virtual machine. Provision from either a ready template (`template_id`) or a bootable ISO in Secondary Storage (`iso_id`), with an optional custom `root_disk_bytes` override.",
-		attrs:            attrs,
-		createPath:       pathTemplate("/api/v1/projects/{project_id}/vms"),
-		createWrapper:    "vm",
-		createIdempotent: true,
-		createExtras:     map[string]string{"job_id": "job_id"},
-		readPath:         pathTemplate("/api/v1/projects/{project_id}/vms"),
-		readWrapper:      "vms",
+		description:  "Manages a LatticeVE virtual machine. Provision from a ready template (`template_id`), a bootable ISO in Secondary Storage (`iso_id`), a direct VM clone (`source_vm_id`), or a ready VM snapshot (`source_snapshot_id`).",
+		attrs:        attrs,
+		createExtras: map[string]string{"job_id": "job_id"},
+		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			sourceVMID := strings.TrimSpace(toString(d.Get("source_vm_id")))
+			sourceSnapID := strings.TrimSpace(toString(d.Get("source_snapshot_id")))
+			if sourceVMID != "" || sourceSnapID != "" {
+				payload := map[string]any{"name": toString(d.Get("name"))}
+				if v := strings.TrimSpace(toString(d.Get("offering_id"))); v != "" {
+					payload["offering_id"] = v
+				}
+				if v := strings.TrimSpace(toString(d.Get("network_id"))); v != "" {
+					payload["network_id"] = v
+				}
+				if rawSet, ok := d.Get("ssh_key_ids").(*schema.Set); ok && rawSet.Len() > 0 {
+					keys := make([]string, 0, rawSet.Len())
+					for _, item := range rawSet.List() {
+						keys = append(keys, toString(item))
+					}
+					payload["ssh_key_ids"] = keys
+				}
+				var path string
+				if sourceVMID != "" {
+					payload["include_volumes"] = d.Get("include_volumes").(bool)
+					payload["quiesce"] = d.Get("quiesce").(bool)
+					path = resolvePath("/api/v1/projects/{project_id}/vms/", d) + sourceVMID + "/clone"
+				} else {
+					path = resolvePath("/api/v1/projects/{project_id}/vm-snapshots/", d) + sourceSnapID + "/clone"
+				}
+				data, err := client.Post(ctx, path, payload, nil)
+				if err != nil {
+					return err
+				}
+				vm, err := unwrapObject(data, "vm")
+				if err != nil {
+					return err
+				}
+				id, err := requireResourceID(vm, "vm")
+				if err != nil {
+					return err
+				}
+				d.SetId(id)
+				if err := setAttrs(d, attrs, vm); err != nil {
+					return err
+				}
+				_ = d.Set("template_id", "")
+				if toString(vm["state"]) == "provisioning" {
+					settled, err := waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/vms", d), "vms", id, func(obj map[string]any) (bool, error) {
+						switch toString(obj["state"]) {
+						case "provisioning", "queued":
+							return false, nil
+						case "error":
+							return false, fmt.Errorf("cloned VM %s failed to provision", id)
+						default:
+							return true, nil
+						}
+					})
+					if err != nil {
+						return err
+					}
+					if err := setAttrs(d, attrs, settled); err != nil {
+						return err
+					}
+					_ = d.Set("template_id", "")
+				}
+				return nil
+			}
+			if strings.TrimSpace(toString(d.Get("offering_id"))) == "" {
+				return fmt.Errorf("offering_id is required when launching a VM from template_id or iso_id")
+			}
+			payload, err := buildPayload(d, attrs)
+			if err != nil {
+				return err
+			}
+			key, err := newIdempotencyKey()
+			if err != nil {
+				return err
+			}
+			data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/vms", d), payload, map[string]string{"Idempotency-Key": key})
+			if err != nil {
+				return err
+			}
+			vm, err := unwrapObject(data, "vm")
+			if err != nil {
+				return err
+			}
+			id, err := requireResourceID(vm, "vm")
+			if err != nil {
+				return err
+			}
+			d.SetId(id)
+			if err := setAttrs(d, attrs, vm); err != nil {
+				return err
+			}
+			if jobID := toString(data["job_id"]); jobID != "" {
+				if err := d.Set("job_id", jobID); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		readPath:    pathTemplate("/api/v1/projects/{project_id}/vms"),
+		readWrapper: "vms",
+		afterRead: func(ctx context.Context, d *schema.ResourceData, client *Client, obj map[string]any) error {
+			if toString(d.Get("source_vm_id")) != "" || toString(d.Get("source_snapshot_id")) != "" {
+				if err := d.Set("template_id", ""); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
 		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			if !d.HasChange("offering_id") {
 				return nil

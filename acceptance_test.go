@@ -480,6 +480,23 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/templates"):
+		projectID := strings.Split(path, "/")[4]
+		m.mu.Lock()
+		items := []any{}
+		for _, item := range m.templates {
+			if item["project_id"] == projectID {
+				items = append(items, item)
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"templates": items})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/templates/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.templates, id)
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && (path == "/api/v1/instance-types" || path == "/api/v1/vm-offerings"):
 		body, ok := decodeBody(w, r, "name", "cpus", "memory_bytes", "root_disk_bytes")
 		if !ok {
@@ -830,6 +847,70 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.vms)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"vms": items})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/clone"):
+		parts := strings.Split(path, "/")
+		projectID, srcVMID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "name", "offering_id", "network_id", "ssh_key_ids", "ssh_authorized_keys", "include_volumes", "quiesce")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		src := m.vms[srcVMID]
+		id := m.id()
+		offeringID := ""
+		tplID := ""
+		if src != nil {
+			offeringID = toString(src["offering_id"])
+			tplID = toString(src["template_id"])
+		}
+		if v := toString(body["offering_id"]); v != "" {
+			offeringID = v
+		}
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"], "template_id": tplID,
+			"offering_id": offeringID, "runtime": "libvirt", "firmware": "bios", "tpm_enabled": false,
+			"state": "stopped", "cpus": 1, "memory_bytes": 1073741824, "root_disk_bytes": 10737418240,
+			"desired_generation": 1, "observed_generation": 1, "created_at": "2026-01-01T00:00:00Z",
+		}
+		m.vms[id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"vm": obj})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/create-template"):
+		parts := strings.Split(path, "/")
+		projectID, srcVMID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "name", "os_type", "architecture", "minimum_cpus", "minimum_memory_bytes", "global")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"], "image_ref": "vm://" + srcVMID,
+			"os_type": "linux", "format": "raw", "architecture": "amd64",
+			"minimum_cpus": 1, "minimum_memory_bytes": 536870912, "source_vm_id": srcVMID,
+			"state": "ready", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+		}
+		m.templates[id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusAccepted, map[string]any{"template": obj})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vm-snapshots/") && strings.HasSuffix(path, "/create-template"):
+		parts := strings.Split(path, "/")
+		projectID, snapID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "name", "os_type", "architecture", "minimum_cpus", "minimum_memory_bytes", "global")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"], "image_ref": "vm-snapshot://" + snapID,
+			"os_type": "linux", "format": "raw", "architecture": "amd64",
+			"minimum_cpus": 1, "minimum_memory_bytes": 536870912, "source_vm_id": "",
+			"state": "ready", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+		}
+		m.templates[id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusAccepted, map[string]any{"template": obj})
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/resize"):
 		parts := strings.Split(path, "/")
 		vmID := parts[6]
@@ -2746,6 +2827,19 @@ resource "latticeve_vm" "test" {
   tpm_enabled = true
 }
 
+resource "latticeve_vm" "cloned" {
+  project_id      = latticeve_project.test.id
+  name            = "vm-cloned"
+  source_vm_id    = latticeve_vm.test.id
+  include_volumes = false
+}
+
+resource "latticeve_template" "exported_from_vm" {
+  project_id   = latticeve_project.test.id
+  name         = "exported-vm-tpl"
+  source_vm_id = latticeve_vm.test.id
+}
+
 resource "latticeve_vm_nic" "test" {
   project_id = latticeve_project.test.id
   vm_id      = latticeve_vm.test.id
@@ -3139,6 +3233,14 @@ output "backup_policies_count" {
   value = length(data.latticeve_backup_policies.all.items)
 }
 
+output "cloned_vm_state" {
+  value = latticeve_vm.cloned.state
+}
+
+output "exported_template_state" {
+  value = latticeve_template.exported_from_vm.state
+}
+
 output "backups_count" {
   value = length(data.latticeve_backups.all.items)
 }
@@ -3324,6 +3426,8 @@ output "data_oidc_providers_count" {
 	expectOutput("secondary_storage_state", "ready")
 	expectOutput("backup_targets_count", 1)
 	expectOutput("backup_policies_count", 1)
+	expectOutput("cloned_vm_state", "stopped")
+	expectOutput("exported_template_state", "ready")
 	expectOutput("backups_count", 1)
 	expectOutput("host_pci_passthrough", true)
 	expectOutput("vm_pci_address", "0000:01:00.0")
