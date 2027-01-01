@@ -14,7 +14,7 @@ Terraform and OpenTofu provider for [LatticeVE](https://github.com/LatticeVE/Lat
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.7.x` | `0.7.x` | Adds off-cluster backup targets (`latticeve_backup_target`, `latticeve_backup_targets`) for S3-compatible object stores and dedicated NFS exports. |
+| `main` / `0.7.x` | `0.7.x` | Adds off-cluster backup targets (`latticeve_backup_target`, `latticeve_backup_targets`) for S3-compatible object stores and dedicated NFS exports, plus scheduled backup policies and backup listings (`latticeve_backup_policy`, `latticeve_backup_policies`, `latticeve_backups`). |
 | `0.6.x` | `0.6.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, deleting unused global instance types, native OVN internal VPC DNS (`latticeve_vpc_dns_record`), KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_vm.pci_device_ids`), K3s auto-heal (`auto_heal_enabled`, `last_healed_at`), and multiple K3s worker node pools (`latticeve_k3s_node_pool`, `latticeve_k3s_node_pools`). Core endpoints remain compatible with `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
 | `0.1.0` | `0.1.x` | Initial provider release. |

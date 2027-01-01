@@ -758,3 +758,74 @@ func dataSourceBackupTargets() *schema.Resource {
 		},
 	})
 }
+
+func dataSourceBackupPolicies() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE scheduled off-cluster backup policies in a project.",
+		idFilter:    "policy_id",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "source_type").optional().desc("Filter by source type (vm, volume, or k3s_cluster)."),
+			field(kindString, "source_id").optional().desc("Filter by source VM, volume, or K3s cluster UUID."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/backup-policies"),
+		wrapper: "backup_policies",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "name"),
+			field(kindString, "source_type"), field(kindString, "source_id"),
+			field(kindString, "backup_target_id"), field(kindInt, "interval_minutes"),
+			field(kindInt, "retention_count"), field(kindInt, "retention_days"),
+			field(kindBool, "quiesce"), field(kindBool, "enabled"),
+			field(kindString, "last_run_at"), field(kindString, "next_run_at"),
+			field(kindString, "last_error"),
+			field(kindString, "created_at"), field(kindString, "updated_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			if st := toString(d.Get("source_type")); st != "" && toString(item["source_type"]) != st {
+				return false
+			}
+			if sid := toString(d.Get("source_id")); sid != "" && toString(item["source_id"]) != sid {
+				return false
+			}
+			return true
+		},
+	})
+}
+
+func dataSourceBackups() *schema.Resource {
+	return newListDataSource(listDataSourceConfig{
+		description: "Lists LatticeVE off-cluster backups in a project.",
+		idFilter:    "backup_id",
+		parents: []attrSpec{
+			field(kindString, "project_id").required().desc("Project UUID."),
+			field(kindString, "source_type").optional().desc("Filter by source type (vm, volume, or k3s_cluster)."),
+			field(kindString, "source_id").optional().desc("Filter by source VM, volume, or K3s cluster UUID."),
+			field(kindString, "state").optional().desc("Filter by backup state (queued, running, ready, restoring, deleting, deleted, error)."),
+		},
+		path:    pathTemplate("/api/v1/projects/{project_id}/backups"),
+		wrapper: "backups",
+		items: []attrSpec{
+			idAttr(), field(kindString, "project_id"), field(kindString, "policy_id"),
+			field(kindString, "backup_target_id"), field(kindString, "source_type"),
+			field(kindString, "source_id"), field(kindString, "source_name"),
+			field(kindString, "source_zone_id"), field(kindString, "source_host_id"),
+			field(kindString, "name"), field(kindString, "object_key"),
+			field(kindInt, "size_bytes"), field(kindString, "sha256"),
+			field(kindString, "state"), field(kindString, "error"),
+			field(kindString, "created_at"), field(kindString, "completed_at"),
+			field(kindString, "updated_at"),
+		},
+		filter: func(item map[string]any, d *schema.ResourceData) bool {
+			if st := toString(d.Get("source_type")); st != "" && toString(item["source_type"]) != st {
+				return false
+			}
+			if sid := toString(d.Get("source_id")); sid != "" && toString(item["source_id"]) != sid {
+				return false
+			}
+			if s := toString(d.Get("state")); s != "" && toString(item["state"]) != s {
+				return false
+			}
+			return true
+		},
+	})
+}
