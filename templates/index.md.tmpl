@@ -8,6 +8,14 @@ description: |-
 
 The LatticeVE provider manages infrastructure and tenancy resources through the LatticeVE `/api/v1` HTTP API. It authenticates with a bearer API key (`lve_ak_...`) or OAuth2 bearer token.
 
+## Compatibility
+
+| Provider version | Supported LatticeVE controller | Notes |
+| --- | --- | --- |
+| `main` / `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
+| `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
+| `0.1.0` | `0.1.x` | Initial provider release. |
+
 ## Example Usage
 
 {{ tffile "examples/provider/provider.tf" }}
@@ -28,8 +36,7 @@ The current LatticeVE API has no DELETE endpoints for these resources. Terraform
 - `latticeve_host`
 - `latticeve_storage_pool`
 - `latticeve_provider_network` (state can be changed through the `/state` endpoint)
-- `latticeve_instance_type` (global instance types only; project-private instance types support real deletion)
-- `latticeve_vm_offering` (global deprecated offerings only; project-private deprecated offerings support real deletion; prefer `latticeve_instance_type`)
+- `latticeve_vm_offering` (global deprecated offerings only; project-private deprecated offerings support real deletion; prefer `latticeve_instance_type`, which also supports real deletion when unused)
 - `latticeve_network_profile` (global network profiles only; project-private network profiles support real deletion)
 - `latticeve_network_offering` (global deprecated offerings only; project-private deprecated offerings support real deletion; prefer `latticeve_network_profile`)
 
