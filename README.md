@@ -116,6 +116,7 @@ The current LatticeVE API does not expose DELETE endpoints for `latticeve_accoun
 - `latticeve_volume_snapshot` and `latticeve_vm_snapshot` create host-side snapshots asynchronously and wait for `ready` or a bounded controller error. VM snapshots capture the root disk and attached data volumes; `include_memory = true` is rejected and `quiesce = true` freezes guest filesystems on KVM.
 - `latticeve_instance_group`, `latticeve_affinity_group`, and `latticeve_autoscale_group` manage membership/scale settings through their dedicated endpoints.
 - `latticeve_alert_webhook` requires an `https://` destination URL (matching the controller requirement).
+- `offering_id` (`control_plane_offering_id` and `worker_offering_id` on K3s clusters) is frozen as the canonical v1 attribute name for instance types (matching `/api/v1/instance-types`). The controller also accepts `instance_type_id` input aliases on compute write APIs.
 - Asynchronous deletions for VMs, volumes, networks, VPCs, VPC peerings, K3s clusters, security groups, floating IPs, load balancers, and port-forwarding rules are polled until the resource disappears or reports an error.
 - Transient API failures (`408`, `429`, `500`, `502`, `503`, `504`, and transient network errors) are retried up to three times with bounded exponential backoff for idempotent requests and requests carrying an `Idempotency-Key`. `Retry-After` is honored up to 30 seconds.
 - API error bodies are capped at 64 KiB, parsed as Problem Details, and sanitized before being returned in diagnostics.
