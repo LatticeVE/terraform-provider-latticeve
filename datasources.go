@@ -5,6 +5,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 )
 
 type listDataSourceConfig struct {
@@ -800,7 +801,7 @@ func dataSourceBackups() *schema.Resource {
 			field(kindString, "project_id").required().desc("Project UUID."),
 			field(kindString, "source_type").optional().desc("Filter by source type (vm, volume, or k3s_cluster)."),
 			field(kindString, "source_id").optional().desc("Filter by source VM, volume, or K3s cluster UUID."),
-			field(kindString, "state").optional().desc("Filter by backup state (queued, running, ready, restoring, deleting, deleted, error)."),
+			field(kindString, "state").optional().validateWith(validation.StringInSlice([]string{"queued", "running", "ready", "restoring", "deleting", "error"}, false)).desc("Filter by backup state (queued, running, ready, restoring, deleting, error). Deleted backups are not returned by the controller."),
 		},
 		path:    pathTemplate("/api/v1/projects/{project_id}/backups"),
 		wrapper: "backups",

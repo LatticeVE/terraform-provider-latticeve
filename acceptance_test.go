@@ -20,6 +20,27 @@ const (
 	testPCIDeviceID = "55555555-5555-4555-8555-555555555555"
 )
 
+func canonicalizeMockBackupTarget(target map[string]any) {
+	if v, ok := target["name"].(string); ok {
+		target["name"] = strings.TrimSpace(v)
+	}
+	if v, ok := target["description"].(string); ok {
+		target["description"] = strings.TrimSpace(v)
+	}
+	if v, ok := target["s3_endpoint"].(string); ok {
+		target["s3_endpoint"] = strings.TrimRight(strings.TrimSpace(v), "/")
+	}
+	if v, ok := target["s3_prefix"].(string); ok {
+		target["s3_prefix"] = strings.Trim(strings.TrimSpace(v), "/")
+	}
+	if v, ok := target["nfs_export_path"].(string); ok && strings.TrimSpace(v) != "" {
+		target["nfs_export_path"] = "/" + strings.TrimPrefix(strings.TrimSpace(v), "/")
+	}
+	if v, ok := target["nfs_local_path"].(string); ok && strings.TrimSpace(v) != "" {
+		target["nfs_local_path"] = "/" + strings.TrimPrefix(strings.TrimSpace(v), "/")
+	}
+}
+
 func mockPCIDevice() map[string]any {
 	return map[string]any{
 		"id":                  testPCIDeviceID,
@@ -440,7 +461,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"pci_device": dev})
 	case r.Method == http.MethodPost && path == "/api/v1/templates":
-		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "architecture", "minimum_cpus", "minimum_memory_bytes", "source_url")
+		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "architecture", "firmware", "tpm_enabled", "minimum_cpus", "minimum_memory_bytes", "source_url", "source_sha256")
 		if !ok {
 			return
 		}
@@ -452,11 +473,20 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if arch == "" {
 			arch = "amd64"
 		}
+		format := toString(body["format"])
+		if format == "" {
+			format = "raw"
+		}
+		firmware := toString(body["firmware"])
+		if firmware == "" {
+			firmware = "bios"
+		}
 		m.mu.Lock()
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "name": body["name"], "image_ref": body["image_ref"], "os_type": body["os_type"],
-			"format": body["format"], "architecture": arch, "minimum_cpus": body["minimum_cpus"], "minimum_memory_bytes": body["minimum_memory_bytes"],
+			"format": format, "architecture": arch, "firmware": firmware, "tpm_enabled": body["tpm_enabled"] == true,
+			"minimum_cpus": body["minimum_cpus"], "minimum_memory_bytes": body["minimum_memory_bytes"],
 			"state": state, "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
 		m.templates[id] = obj
@@ -866,10 +896,35 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if v := toString(body["offering_id"]); v != "" {
 			offeringID = v
 		}
+		runtime := "libvirt"
+		firmware := "bios"
+		tpmEnabled := false
+		cpus := 1
+		memoryBytes := int64(1073741824)
+		rootDiskBytes := int64(10737418240)
+		if src != nil {
+			if v := toString(src["runtime"]); v != "" {
+				runtime = v
+			}
+			if v := toString(src["firmware"]); v != "" {
+				firmware = v
+			}
+			tpmEnabled = src["tpm_enabled"] == true
+			if v, err := toInt64(src["cpus"]); err == nil && v > 0 {
+				cpus = int(v)
+			}
+			if v, err := toInt64(src["memory_bytes"]); err == nil && v > 0 {
+				memoryBytes = v
+			}
+			if v, err := toInt64(src["root_disk_bytes"]); err == nil && v > 0 {
+				rootDiskBytes = v
+			}
+		}
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "name": body["name"], "template_id": tplID,
-			"offering_id": offeringID, "runtime": "libvirt", "firmware": "bios", "tpm_enabled": false,
-			"state": "stopped", "cpus": 1, "memory_bytes": 1073741824, "root_disk_bytes": 10737418240,
+			"offering_id": offeringID, "network_id": body["network_id"], "ssh_key_ids": body["ssh_key_ids"],
+			"runtime": runtime, "firmware": firmware, "tpm_enabled": tpmEnabled,
+			"state": "stopped", "cpus": cpus, "memory_bytes": memoryBytes, "root_disk_bytes": rootDiskBytes,
 			"desired_generation": 1, "observed_generation": 1, "created_at": "2026-01-01T00:00:00Z",
 		}
 		m.vms[id] = obj
@@ -884,9 +939,28 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		id := m.id()
+		format := "raw"
+		firmware := "bios"
+		tpmEnabled := false
+		arch := "amd64"
+		if src := m.vms[srcVMID]; src != nil {
+			if toString(src["runtime"]) == "firecracker" {
+				format = "firecracker_ext4"
+			}
+			if v := toString(src["firmware"]); v != "" {
+				firmware = v
+			}
+			tpmEnabled = src["tpm_enabled"] == true
+			if v := toString(src["architecture"]); v != "" {
+				arch = v
+			}
+		}
+		if v := toString(body["architecture"]); v != "" {
+			arch = v
+		}
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "name": body["name"], "image_ref": "vm://" + srcVMID,
-			"os_type": "linux", "format": "raw", "architecture": "amd64",
+			"os_type": "linux", "format": format, "architecture": arch, "firmware": firmware, "tpm_enabled": tpmEnabled,
 			"minimum_cpus": 1, "minimum_memory_bytes": 536870912, "source_vm_id": srcVMID,
 			"state": "ready", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
@@ -902,9 +976,13 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		id := m.id()
+		arch := toString(body["architecture"])
+		if arch == "" {
+			arch = "amd64"
+		}
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "name": body["name"], "image_ref": "vm-snapshot://" + snapID,
-			"os_type": "linux", "format": "raw", "architecture": "amd64",
+			"os_type": "linux", "format": "raw", "architecture": arch, "firmware": "bios", "tpm_enabled": false,
 			"minimum_cpus": 1, "minimum_memory_bytes": 536870912, "source_vm_id": "",
 			"state": "ready", "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
@@ -1404,6 +1482,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				obj[k] = v
 			}
 		}
+		canonicalizeMockBackupTarget(obj)
 		m.backupTargets[id] = obj
 		m.mu.Unlock()
 		writeJSON(w, http.StatusCreated, map[string]any{"backup_target": obj})
@@ -1439,6 +1518,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			obj[k] = v
 		}
+		canonicalizeMockBackupTarget(obj)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"backup_target": obj})
 	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/backup-targets/"):
@@ -2874,11 +2954,13 @@ data "latticeve_pci_devices" "all" {
 data "latticeve_secondary_storage" "current" {}
 
 resource "latticeve_backup_target" "test" {
-  name                 = "minio-backups"
+  name                 = "  minio-backups  "
+  description          = "  primary  "
   kind                 = "s3"
   is_default           = true
-  s3_endpoint          = "https://minio.lab.internal:9000"
+  s3_endpoint          = "https://minio.lab.internal:9000/"
   s3_bucket            = "latticeve-backups"
+  s3_prefix            = "/lab/"
   s3_access_key_id     = "minioadmin"
   s3_secret_access_key = "test-secret"
 }
@@ -3241,6 +3323,18 @@ output "exported_template_state" {
   value = latticeve_template.exported_from_vm.state
 }
 
+output "exported_template_format" {
+  value = latticeve_template.exported_from_vm.format
+}
+
+output "exported_template_firmware" {
+  value = latticeve_template.exported_from_vm.firmware
+}
+
+output "exported_template_tpm_enabled" {
+  value = latticeve_template.exported_from_vm.tpm_enabled
+}
+
 output "backups_count" {
   value = length(data.latticeve_backups.all.items)
 }
@@ -3428,6 +3522,9 @@ output "data_oidc_providers_count" {
 	expectOutput("backup_policies_count", 1)
 	expectOutput("cloned_vm_state", "stopped")
 	expectOutput("exported_template_state", "ready")
+	expectOutput("exported_template_format", "raw")
+	expectOutput("exported_template_firmware", "uefi_secure")
+	expectOutput("exported_template_tpm_enabled", true)
 	expectOutput("backups_count", 1)
 	expectOutput("host_pci_passthrough", true)
 	expectOutput("vm_pci_address", "0000:01:00.0")

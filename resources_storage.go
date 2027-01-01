@@ -351,24 +351,24 @@ func resourceSnapshotPolicy() *schema.Resource {
 func resourceBackupTarget() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
-		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Backup target name."),
-		field(kindString, "description").optional().validateWith(validateText(512, false)).desc("Optional backup target description."),
-		field(kindString, "kind").required().forceNew().validateWith(validation.StringInSlice([]string{"s3", "nfs"}, false)).desc("Backup target backend kind: s3 or nfs."),
+		field(kindString, "name").required().normalizeWith(normalizeTrimSpace).validateWith(validateText(128, true)).desc("Backup target name."),
+		field(kindString, "description").optional().normalizeWith(normalizeTrimSpace).validateWith(validateText(512, false)).desc("Optional backup target description."),
+		field(kindString, "kind").required().forceNew().normalizeWith(normalizeTrimLower).validateWith(validation.StringInSlice([]string{"s3", "nfs"}, false)).desc("Backup target backend kind: s3 or nfs."),
 		field(kindBool, "enabled").optional().computed().desc("Whether this backup target is enabled."),
 		field(kindBool, "is_default").optional().computed().desc("Set as the default backup target."),
-		field(kindString, "s3_endpoint").optional().desc("S3-compatible endpoint URL (http:// or https://)."),
-		field(kindString, "s3_region").optional().computed().desc("S3 region (defaults to us-east-1)."),
-		field(kindString, "s3_bucket").optional().desc("S3 bucket name."),
-		field(kindString, "s3_prefix").optional().desc("Optional S3 key prefix."),
-		field(kindString, "s3_access_key_id").optional().desc("S3 access key ID."),
+		field(kindString, "s3_endpoint").optional().normalizeWith(normalizeS3Endpoint).desc("S3-compatible endpoint URL (http:// or https://). Trailing slashes are trimmed to match the controller."),
+		field(kindString, "s3_region").optional().computed().normalizeWith(normalizeTrimSpace).desc("S3 region (defaults to us-east-1)."),
+		field(kindString, "s3_bucket").optional().normalizeWith(normalizeTrimSpace).desc("S3 bucket name."),
+		field(kindString, "s3_prefix").optional().normalizeWith(normalizeS3Prefix).desc("Optional S3 key prefix. Leading and trailing slashes are trimmed to match the controller."),
+		field(kindString, "s3_access_key_id").optional().normalizeWith(normalizeTrimSpace).desc("S3 access key ID."),
 		field(kindString, "s3_secret_access_key").optional().sensitive().writeOnly().desc("S3 secret access key. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret."),
 		field(kindBool, "s3_force_path_style").optional().computed().desc("Use path-style S3 addressing (recommended for MinIO)."),
 		field(kindBool, "s3_insecure_skip_verify").optional().computed().desc("Skip TLS certificate verification for the S3 endpoint."),
-		field(kindString, "s3_ca_cert_pem").optional().sensitive().inputOnly().desc("Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Omit on update to preserve."),
-		field(kindString, "nfs_server").optional().desc("NFS server hostname or IP address."),
-		field(kindString, "nfs_export_path").optional().desc("NFS export path (absolute path)."),
-		field(kindString, "nfs_mount_options").optional().desc("Optional NFS mount options."),
-		field(kindString, "nfs_local_path").optional().desc("Optional mounted local NFS directory on the controller."),
+		field(kindString, "s3_ca_cert_pem").optional().writeOnly().desc("Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Write-only; not stored in Terraform state. Omit on update to preserve the stored certificate; set to an empty string to clear it."),
+		field(kindString, "nfs_server").optional().normalizeWith(normalizeTrimSpace).desc("NFS server hostname or IP address."),
+		field(kindString, "nfs_export_path").optional().normalizeWith(normalizeCleanAbsPath).desc("NFS export path (absolute path). Path is cleaned to match the controller."),
+		field(kindString, "nfs_mount_options").optional().normalizeWith(normalizeTrimSpace).desc("Optional NFS mount options."),
+		field(kindString, "nfs_local_path").optional().normalizeWith(normalizeCleanAbsPath).desc("Mounted local NFS directory on the controller and host agents (required when kind is nfs). Path is cleaned to match the controller."),
 		field(kindBool, "has_secret_key").computed().desc("True when an S3 secret access key is stored."),
 		field(kindBool, "has_ca_cert").computed().desc("True when a custom S3 CA certificate bundle is stored."),
 		field(kindString, "last_tested_at").computed().desc("Timestamp of the last connectivity test."),
@@ -406,7 +406,8 @@ func resourceBackupPolicy() *schema.Resource {
 		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Backup policy name."),
 		field(kindString, "source_type").required().forceNew().validateWith(validation.StringInSlice([]string{"vm", "volume", "k3s_cluster"}, false)).desc("Source resource type: vm, volume, or k3s_cluster."),
 		field(kindString, "source_id").required().forceNew().validateWith(validateUUIDString).desc("Source VM, volume, or K3s cluster UUID."),
-		field(kindString, "backup_target_id").optional().computed().validateWith(validateUUIDString).desc("Off-cluster backup target UUID. Omit to use the default enabled target."),
+		field(kindString, "backup_target_id").optional().inputOnly().validateWith(validateUUIDString).desc("Off-cluster backup target UUID. Omit on create to use the default enabled target; removing an explicit value on update switches back to the current default enabled target."),
+		field(kindString, "resolved_backup_target_id").computed().jsonName("backup_target_id").desc("Effective off-cluster backup target UUID resolved by the controller."),
 		field(kindInt, "interval_minutes").required().validateWith(validation.IntBetween(15, 43200)).desc("Backup interval in minutes (15-43200)."),
 		field(kindInt, "retention_count").optional().defaultVal(7).validateWith(validation.IntBetween(1, 100)).desc("Maximum number of policy-created backups to retain (1-100)."),
 		field(kindInt, "retention_days").optional().defaultVal(0).validateWith(validation.IntBetween(0, 3650)).desc("Optional maximum backup age in days (0-3650; 0 disables age pruning)."),
@@ -418,7 +419,7 @@ func resourceBackupPolicy() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
+	cfg := resourceConfig{
 		description:   "Manages a LatticeVE scheduled off-cluster backup policy for a VM, data volume, or K3s cluster.",
 		attrs:         attrs,
 		createPath:    pathTemplate("/api/v1/projects/{project_id}/backup-policies"),
@@ -432,5 +433,6 @@ func resourceBackupPolicy() *schema.Resource {
 		updateWrapper: "backup_policy",
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/backup-policies/{id}"),
 		importFields:  []string{"project_id"},
-	})
+	}
+	return newResource(cfg)
 }

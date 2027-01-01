@@ -47,9 +47,9 @@ resource "latticeve_template" "firecracker_k3s" {
 
 ### Optional
 
-- `architecture` (String) CPU architecture: amd64 or arm64.
-- `firmware` (String) Default KVM guest firmware mode: bios, uefi, or uefi_secure.
-- `format` (String) Template format: raw or firecracker_ext4.
+- `architecture` (String) CPU architecture: amd64 or arm64. Defaults to amd64 for imports and the host architecture for VM/snapshot exports.
+- `firmware` (String) Default KVM guest firmware mode: bios, uefi, or uefi_secure. Derived from the source VM for VM/snapshot exports.
+- `format` (String) Template format: raw or firecracker_ext4. Defaults to raw for imports and is derived from the source VM or snapshot for exports.
 - `image_file` (String) Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller.
 - `image_ref` (String) Image reference (required for image_file or source_url).
 - `minimum_cpus` (Number) Minimum vCPUs (required for image_file or source_url).
@@ -60,7 +60,7 @@ resource "latticeve_template" "firecracker_k3s" {
 - `source_snapshot_id` (String) Ready VM snapshot UUID to export into Secondary Storage without stopping the live VM. Requires project_id.
 - `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file, source_vm_id, and source_snapshot_id.
 - `source_vm_id` (String) Source stopped VM UUID to export into Secondary Storage as a reusable template. Requires project_id.
-- `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for KVM VMs launched from this template.
+- `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for KVM VMs launched from this template. Derived from the source VM for VM/snapshot exports.
 
 ### Read-Only
 

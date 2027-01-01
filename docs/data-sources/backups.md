@@ -25,7 +25,7 @@ Lists LatticeVE off-cluster backups in a project.
 - `name` (String) Filter results by resource name.
 - `source_id` (String) Filter by source VM, volume, or K3s cluster UUID.
 - `source_type` (String) Filter by source type (vm, volume, or k3s_cluster).
-- `state` (String) Filter by backup state (queued, running, ready, restoring, deleting, deleted, error).
+- `state` (String) Filter by backup state (queued, running, ready, restoring, deleting, error). Deleted backups are not returned by the controller.
 
 ### Read-Only
 

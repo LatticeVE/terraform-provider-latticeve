@@ -27,17 +27,17 @@ Manages a cluster-wide off-cluster backup target (S3-compatible object store or 
 - `description` (String) Optional backup target description.
 - `enabled` (Boolean) Whether this backup target is enabled.
 - `is_default` (Boolean) Set as the default backup target.
-- `nfs_export_path` (String) NFS export path (absolute path).
-- `nfs_local_path` (String) Optional mounted local NFS directory on the controller.
+- `nfs_export_path` (String) NFS export path (absolute path). Path is cleaned to match the controller.
+- `nfs_local_path` (String) Mounted local NFS directory on the controller and host agents (required when kind is nfs). Path is cleaned to match the controller.
 - `nfs_mount_options` (String) Optional NFS mount options.
 - `nfs_server` (String) NFS server hostname or IP address.
 - `s3_access_key_id` (String) S3 access key ID.
 - `s3_bucket` (String) S3 bucket name.
-- `s3_ca_cert_pem` (String, Sensitive) Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Omit on update to preserve.
-- `s3_endpoint` (String) S3-compatible endpoint URL (http:// or https://).
+- `s3_ca_cert_pem` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Optional PEM-encoded CA bundle for verifying the S3 endpoint TLS certificate. Write-only; not stored in Terraform state. Omit on update to preserve the stored certificate; set to an empty string to clear it.
+- `s3_endpoint` (String) S3-compatible endpoint URL (http:// or https://). Trailing slashes are trimmed to match the controller.
 - `s3_force_path_style` (Boolean) Use path-style S3 addressing (recommended for MinIO).
 - `s3_insecure_skip_verify` (Boolean) Skip TLS certificate verification for the S3 endpoint.
-- `s3_prefix` (String) Optional S3 key prefix.
+- `s3_prefix` (String) Optional S3 key prefix. Leading and trailing slashes are trimmed to match the controller.
 - `s3_region` (String) S3 region (defaults to us-east-1).
 - `s3_secret_access_key` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) S3 secret access key. Write-only; not stored in Terraform state. Omit on update to preserve the existing secret.
 
