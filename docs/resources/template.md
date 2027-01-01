@@ -43,11 +43,7 @@ resource "latticeve_template" "firecracker_k3s" {
 
 ### Required
 
-- `image_ref` (String) Image reference.
-- `minimum_cpus` (Number) Minimum vCPUs.
-- `minimum_memory_bytes` (Number) Minimum memory in bytes.
 - `name` (String) Template name.
-- `os_type` (String) Operating system type.
 
 ### Optional
 
@@ -55,9 +51,15 @@ resource "latticeve_template" "firecracker_k3s" {
 - `firmware` (String) Default KVM guest firmware mode: bios, uefi, or uefi_secure.
 - `format` (String) Template format: raw or firecracker_ext4.
 - `image_file` (String) Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller.
+- `image_ref` (String) Image reference (required for image_file or source_url).
+- `minimum_cpus` (Number) Minimum vCPUs (required for image_file or source_url).
+- `minimum_memory_bytes` (Number) Minimum memory in bytes (required for image_file or source_url).
+- `os_type` (String) Operating system type (required for image_file or source_url; defaults to linux for VM/snapshot exports).
 - `project_id` (String) Project that owns a project-private template. Omit for a global template.
 - `source_sha256` (String) Optional SHA-256 checksum verified by the controller before a URL import becomes ready.
-- `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file.
+- `source_snapshot_id` (String) Ready VM snapshot UUID to export into Secondary Storage without stopping the live VM. Requires project_id.
+- `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file, source_vm_id, and source_snapshot_id.
+- `source_vm_id` (String) Source stopped VM UUID to export into Secondary Storage as a reusable template. Requires project_id.
 - `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for KVM VMs launched from this template.
 
 ### Read-Only
@@ -71,7 +73,6 @@ resource "latticeve_template" "firecracker_k3s" {
 - `official_k3s` (Boolean) True for templates managed from the official LatticeVE K3s image catalog.
 - `raw_sha256` (String) Imported raw image SHA-256.
 - `raw_size_bytes` (Number) Imported raw image size.
-- `source_vm_id` (String) Source VM UUID if this template was exported from a stopped instance.
 - `state` (String) Template state.
 - `updated_at` (String) Update timestamp.
 
