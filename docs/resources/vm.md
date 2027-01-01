@@ -37,19 +37,22 @@ resource "latticeve_vm" "web" {
 ### Required
 
 - `name` (String) VM name.
-- `offering_id` (String) Instance type UUID.
+- `offering_id` (String) Instance type UUID. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes.
 - `project_id` (String) Project owning the VM.
 
 ### Optional
 
+- `additional_network_ids` (List of String) Optional additional project network UUIDs in the same zone for multi-NIC VMs (eth1..eth7; up to 7 additional networks). Requires network_id.
 - `cloud_init_user_data` (String, Sensitive) Cloud-init user data. Sensitive and stored in Terraform state because it is ForceNew.
 - `data_disk` (Block List, Max: 8) Optional additional data disks provisioned as attached project volumes (vdb-vdi) on initial launch. (see [below for nested schema](#nestedblock--data_disk))
+- `firmware` (String) Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting).
 - `iso_id` (String) Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id.
 - `network_id` (String) Project network UUID.
 - `root_disk_bytes` (Number) Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes.
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into the VM.
 - `storage_pool_id` (String) Storage pool UUID. Omit for automatic placement.
 - `template_id` (String) Boot template UUID. Mutually exclusive with iso_id.
+- `tpm_enabled` (Boolean) Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host).
 
 ### Read-Only
 

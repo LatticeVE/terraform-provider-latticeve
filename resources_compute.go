@@ -18,7 +18,10 @@ func resourceVM() *schema.Resource {
 		field(kindString, "template_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").desc("Boot template UUID. Mutually exclusive with iso_id."),
 		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id").inputOnly().desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id."),
 		field(kindString, "mounted_iso_id").computed().jsonName("iso_id").desc("Currently mounted CD-ROM ISO UUID, if any. This reflects runtime attachment/detachment and does not trigger replacement."),
-		field(kindString, "offering_id").required().forceNew().desc("Instance type UUID."),
+		field(kindString, "offering_id").required().desc("Instance type UUID. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes."),
+		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting)."),
+		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host)."),
+		field(kindListString, "additional_network_ids").optional().forceNew().inputOnly().desc("Optional additional project network UUIDs in the same zone for multi-NIC VMs (eth1..eth7; up to 7 additional networks). Requires network_id."),
 		field(kindInt, "root_disk_bytes").optional().computed().forceNew().validateWith(validateRootDiskBytes).desc("Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes."),
 		field(kindListObject, "data_disk").jsonName("data_disks").optional().forceNew().max(8).inputOnly().elem(
 			field(kindString, "name").optional().forceNew().validateWith(validateText(128, false)).desc("Optional volume name (defaults to <vm-name>-disk-<index>)."),
@@ -57,6 +60,22 @@ func resourceVM() *schema.Resource {
 		createExtras:     map[string]string{"job_id": "job_id"},
 		readPath:         pathTemplate("/api/v1/projects/{project_id}/vms"),
 		readWrapper:      "vms",
+		updateCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
+			if !d.HasChange("offering_id") {
+				return nil
+			}
+			data, err := client.Post(ctx, resolvePath("/api/v1/projects/{project_id}/vms/{id}/resize", d), map[string]any{
+				"offering_id": toString(d.Get("offering_id")),
+			}, nil)
+			if err != nil {
+				return err
+			}
+			vm, err := unwrapObject(data, "vm")
+			if err != nil {
+				return err
+			}
+			return setAttrs(d, attrs, vm)
+		},
 		deleteCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			key, err := newIdempotencyKey()
 			if err != nil {
@@ -472,7 +491,10 @@ func resourceAutoScaleGroup() *schema.Resource {
 		field(kindString, "project_id").required().forceNew().skipCreate().desc("Project owning the autoscale group."),
 		field(kindString, "name").required().forceNew().desc("Group name."),
 		field(kindString, "template_id").required().forceNew().desc("VM template UUID."),
-		field(kindString, "offering_id").required().forceNew().desc("Instance type UUID."),
+		field(kindString, "offering_id").required().desc("Instance type UUID. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes."),
+		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting)."),
+		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host)."),
+		field(kindListString, "additional_network_ids").optional().forceNew().inputOnly().desc("Optional additional project network UUIDs in the same zone for multi-NIC VMs (eth1..eth7; up to 7 additional networks). Requires network_id."),
 		field(kindString, "network_id").optional().forceNew().desc("Project network UUID."),
 		field(kindString, "storage_pool_id").optional().forceNew().desc("Storage pool UUID."),
 		field(kindInt, "min_members").optional().computed().validateWith(validation.IntAtLeast(0)).desc("Minimum members."),
@@ -544,6 +566,8 @@ func resourceISO() *schema.Resource {
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().exactlyOneOf("url", "source_url", "image_file").conflictsWith("source_sha256").desc("Optional local .iso file inside the provider working directory to stream into Secondary Storage."),
 		field(kindString, "os_type").optional().computed().forceNew().desc("Operating system type."),
 		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64."),
+		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Default guest firmware mode inherited by VMs installed from this ISO."),
+		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Enable emulated vTPM 2.0 by default for VMs installed from this ISO."),
 		field(kindBool, "bootable").optional().computed().forceNew().desc("Whether the ISO is bootable."),
 		field(kindInt, "size_bytes").optional().computed().forceNew().validateWith(validation.IntAtLeast(0)).desc("ISO size in bytes."),
 		field(kindString, "raw_sha256").computed().desc("Verified SHA-256 digest of the ISO stored in Secondary Storage."),

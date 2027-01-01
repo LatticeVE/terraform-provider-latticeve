@@ -59,6 +59,7 @@ func Provider() *schema.Provider {
 			"latticeve_network_profile":     resourceNetworkProfile(),
 			"latticeve_network_offering":    resourceNetworkOffering(),
 			"latticeve_vm":                  resourceVM(),
+			"latticeve_vm_nic":              resourceVMNIC(),
 			"latticeve_network":             resourceNetwork(),
 			"latticeve_vpc":                 resourceVPC(),
 			"latticeve_vpc_route":           resourceVPCRoute(),
