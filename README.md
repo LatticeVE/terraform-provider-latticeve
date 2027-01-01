@@ -10,6 +10,14 @@ Terraform and OpenTofu provider for [LatticeVE](https://github.com/LatticeVE/Lat
 - Go 1.27.5+ when building from source
 - A 64-bit platform for released provider binaries
 
+## Compatibility
+
+| Provider version | Supported LatticeVE controller | Notes |
+| --- | --- | --- |
+| `main` / `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
+| `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
+| `0.1.0` | `0.1.x` | Initial provider release. |
+
 ## Installation
 
 When the provider is published to the Terraform Registry, configure it with:
@@ -84,19 +92,20 @@ Resources are grouped by LatticeVE API area:
 - **Access, tenancy, and observability:** accounts, account/project members, projects, API keys, SSH keys, OIDC providers, SMTP settings, and alert webhooks
 - **Infrastructure:** zones, hosts, storage pools, provider networks, networks, network profiles (`latticeve_network_profile`; `latticeve_network_offering` is deprecated), templates, instance types (`latticeve_instance_type`; `latticeve_vm_offering` is deprecated), and ISOs
 - **Networking:** VPCs, VPC routes, VPC peerings, security groups and rules, floating IPs, load balancers, port forwarding, VPN tunnels, and BGP peers
-- **Compute, storage, and K3s:** VMs, instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
+- **Compute, storage, and K3s:** VMs (including in-place `offering_id` resize, `firmware`, `tpm_enabled`, and `additional_network_ids`), secondary VM NICs (`latticeve_vm_nic`), instance groups, affinity groups, autoscale groups, K3s clusters, volumes, volume snapshots, VM snapshots, and snapshot policies
 
 List data sources cover the corresponding resources (plus `latticeve_ports` for OVN port and dual-stack IP inspection). `latticeve_vms` and `latticeve_load_balancers` support filtering by `k3s_cluster_id`, and `latticeve_templates` supports filtering by `official_k3s_only`, `k3s_version`, and `format`.
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, or global `latticeve_instance_type` / `latticeve_network_profile` / deprecated `latticeve_vm_offering` / `latticeve_network_offering`. Project-private instance types, network profiles, and deprecated offerings support real deletion when unused. Terraform `destroy` removes global create-only resources from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, or global `latticeve_network_profile` / deprecated `latticeve_vm_offering` / `latticeve_network_offering`. Unused global `latticeve_instance_type` resources support real deletion, and project-private instance types, network profiles, and deprecated offerings support real deletion when unused. Terraform `destroy` removes remaining global create-only resources from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 
 ### Notable behavior
 
-- `latticeve_vm` sends an `Idempotency-Key` on create and deletes through `POST /api/v1/projects/{project_id}/vms/{id}/actions` with `{"action":"delete"}`.
+- `latticeve_vm` sends an `Idempotency-Key` on create, supports in-place `offering_id` resize (stopped non-K3s VMs) via `POST /api/v1/projects/{project_id}/vms/{id}/resize`, accepts `firmware` (`bios`, `uefi`, `uefi_secure`), `tpm_enabled`, and `additional_network_ids`, and deletes through `POST /api/v1/projects/{project_id}/vms/{id}/actions` with `{"action":"delete"}`.
+- `latticeve_vm_nic` manages secondary NICs (`eth1`–`eth7`) attached to existing VMs.
 - `latticeve_k3s_cluster` scales and upgrades through the `/scale` endpoint and supports `auto_upgrade_enabled`, `upgrade_channel` (`stable`, `latest`, or `patch`), and computed `last_upgraded_at`.
 - Firecracker K3s clusters do not support SSH keys. Setting `ssh_authorized_keys` or `ssh_key_ids` with `runtime = "firecracker"` is rejected at plan time; when `runtime` is omitted, the controller derives it from the template format.
 - `latticeve_provider_network` starts disabled on creation. Set `state = "enabled"` to activate it.
