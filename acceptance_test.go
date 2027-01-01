@@ -886,6 +886,11 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, map[string]any{"vm": resp, "job_id": "job-create"})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/vms"):
 		m.mu.Lock()
+		for _, vm := range m.vms {
+			if toString(vm["state"]) == "queued" {
+				vm["state"] = "stopped"
+			}
+		}
 		items := listValues(m.vms)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"vms": items})

@@ -106,7 +106,7 @@ func resourceVM() *schema.Resource {
 					return err
 				}
 				_ = d.Set("template_id", "")
-				if toString(vm["state"]) == "provisioning" {
+				if s := toString(vm["state"]); s == "provisioning" || s == "queued" {
 					settled, err := waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/vms", d), "vms", id, func(obj map[string]any) (bool, error) {
 						switch toString(obj["state"]) {
 						case "provisioning", "queued":
@@ -154,9 +154,33 @@ func resourceVM() *schema.Resource {
 			if err := setAttrs(d, attrs, vm); err != nil {
 				return err
 			}
-			if jobID := toString(data["job_id"]); jobID != "" {
+			jobID := toString(data["job_id"])
+			if jobID != "" {
 				if err := d.Set("job_id", jobID); err != nil {
 					return err
+				}
+			}
+			if s := toString(vm["state"]); s == "queued" || s == "provisioning" {
+				settled, err := waitForListedState(ctx, client, resolvePath("/api/v1/projects/{project_id}/vms", d), "vms", id, func(obj map[string]any) (bool, error) {
+					switch toString(obj["state"]) {
+					case "queued", "provisioning":
+						return false, nil
+					case "error":
+						return false, fmt.Errorf("VM %s failed to provision: %s", id, deletionErrorDetail(obj))
+					default:
+						return true, nil
+					}
+				})
+				if err != nil {
+					return err
+				}
+				if err := setAttrs(d, attrs, settled); err != nil {
+					return err
+				}
+				if jobID != "" {
+					if err := d.Set("job_id", jobID); err != nil {
+						return err
+					}
 				}
 			}
 			return nil

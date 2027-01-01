@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
@@ -379,5 +380,87 @@ func TestAutoScaleGroupCreateDisabledCallsScale(t *testing.T) {
 	}
 	if !scaleCalled || d.Get("state") != "disabled" {
 		t.Fatalf("expected /scale to disable new group: scaleCalled=%t state=%v", scaleCalled, d.Get("state"))
+	}
+}
+
+func TestVMCreateWaitsForProvisioningAndError(t *testing.T) {
+	origInterval := waitPollInterval
+	waitPollInterval = time.Millisecond
+	t.Cleanup(func() { waitPollInterval = origInterval })
+
+	projectID := "00000000-0000-4000-8000-000000000860"
+	vmID := "00000000-0000-4000-8000-000000000861"
+	hostID := "00000000-0000-4000-8000-000000000862"
+	templateID := "00000000-0000-4000-8000-000000000863"
+	offeringID := "00000000-0000-4000-8000-000000000864"
+	basePath := "/api/v1/projects/" + projectID + "/vms"
+
+	// 1. queued -> provisioning -> stopped populates host_id and state.
+	var mu sync.Mutex
+	poll := 0
+	okClient := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath:
+			writeJSON(w, http.StatusAccepted, map[string]any{
+				"vm":     map[string]any{"id": vmID, "project_id": projectID, "name": "vm-ok", "template_id": templateID, "offering_id": offeringID, "state": "queued"},
+				"job_id": "job-ok",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			poll++
+			state := "provisioning"
+			h := ""
+			if poll >= 2 {
+				state = "stopped"
+				h = hostID
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"vms": []any{map[string]any{"id": vmID, "project_id": projectID, "name": "vm-ok", "template_id": templateID, "offering_id": offeringID, "state": state, "host_id": h}},
+			})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+
+	res := resourceVM()
+	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"project_id":  projectID,
+		"name":        "vm-ok",
+		"template_id": templateID,
+		"offering_id": offeringID,
+	})
+	if diags := res.CreateContext(context.Background(), d, okClient); diags.HasError() {
+		t.Fatalf("vm create diagnostics: %v", diags)
+	}
+	if d.Get("state") != "stopped" || d.Get("host_id") != hostID || poll < 2 {
+		t.Fatalf("expected settled VM state=stopped host_id=%s polls>=2, got state=%v host_id=%v polls=%d", hostID, d.Get("state"), d.Get("host_id"), poll)
+	}
+
+	// 2. queued -> error returns failure diagnostic.
+	errClient := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == basePath:
+			writeJSON(w, http.StatusAccepted, map[string]any{
+				"vm":     map[string]any{"id": vmID, "project_id": projectID, "name": "vm-err", "template_id": templateID, "offering_id": offeringID, "state": "queued"},
+				"job_id": "job-err",
+			})
+		case r.Method == http.MethodGet && r.URL.Path == basePath:
+			writeJSON(w, http.StatusOK, map[string]any{
+				"vms": []any{map[string]any{"id": vmID, "project_id": projectID, "name": "vm-err", "template_id": templateID, "offering_id": offeringID, "state": "error", "error": "disk clone failed"}},
+			})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+	dErr := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"project_id":  projectID,
+		"name":        "vm-err",
+		"template_id": templateID,
+		"offering_id": offeringID,
+	})
+	diags := res.CreateContext(context.Background(), dErr, errClient)
+	if !diags.HasError() || !strings.Contains(diags[0].Summary, "failed to provision") || !strings.Contains(diags[0].Summary, "disk clone failed") {
+		t.Fatalf("expected VM create error diagnostic with detail, got %v", diags)
 	}
 }
