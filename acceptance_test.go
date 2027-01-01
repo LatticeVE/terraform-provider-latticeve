@@ -27,6 +27,7 @@ type mockAPI struct {
 	vpcs             map[string]map[string]any
 	networks         map[string]map[string]any
 	vms              map[string]map[string]any
+	vmNICs           map[string]map[string]map[string]any
 	volumes          map[string]map[string]any
 	securityGroups   map[string]map[string]any
 	securityRules    map[string]map[string]any
@@ -64,6 +65,7 @@ func newMockAPI() *mockAPI {
 		vpcs:             map[string]map[string]any{},
 		networks:         map[string]map[string]any{},
 		vms:              map[string]map[string]any{},
+		vmNICs:           map[string]map[string]map[string]any{},
 		volumes:          map[string]map[string]any{},
 		securityGroups:   map[string]map[string]any{},
 		securityRules:    map[string]map[string]any{},
@@ -172,6 +174,17 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && path == "/api/v1/secondary-storage":
+		m.mu.Lock()
+		templatesCount, isosCount := len(m.templates), len(m.isos)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"secondary_storage": map[string]any{
+			"configured": true, "state": "ready", "path": "/var/lib/latticeve/templates",
+			"filesystem_type": "ext4", "remote": false,
+			"total_bytes": 1099511627776, "used_bytes": 0, "available_bytes": 1099511627776,
+			"artifacts_bytes": 0, "templates_count": templatesCount, "templates_bytes": 0,
+			"isos_count": isosCount, "isos_bytes": 0, "kernels_count": 0, "kernels_bytes": 0,
+		}})
 	case r.Method == http.MethodPost && path == "/api/v1/accounts":
 		body, ok := decodeBody(w, r, "name")
 		if !ok {
@@ -545,15 +558,38 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"vpc": map[string]any{"id": id, "state": "deleting"}})
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/networks"):
 		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
-		body, ok := decodeBody(w, r, "zone_id", "offering_id", "vpc_id", "name", "ipv4_cidr", "ipv4_gateway", "ipv6_prefix", "ipv6_gateway", "provider_network_id", "external_provider_network_id")
+		body, ok := decodeBody(w, r, "zone_id", "offering_id", "vpc_id", "name", "topology", "dhcp4_enabled", "dhcp6_enabled", "ra_enabled", "ipv4_cidr", "ipv4_gateway", "ipv6_prefix", "ipv6_gateway", "provider_network_id", "external_provider_network_id")
 		if !ok {
 			return
+		}
+		topology := toString(body["topology"])
+		if topology == "" {
+			if toString(body["vpc_id"]) != "" {
+				topology = "routed"
+			} else {
+				topology = "l2"
+			}
+		}
+		providerBound := toString(body["provider_network_id"]) != ""
+		dhcp4 := !providerBound
+		dhcp6, ra := false, false
+		if value, ok := body["dhcp4_enabled"].(bool); ok {
+			dhcp4 = value
+		}
+		if value, ok := body["dhcp6_enabled"].(bool); ok {
+			dhcp6 = value
+		}
+		if value, ok := body["ra_enabled"].(bool); ok {
+			ra = value
 		}
 		m.mu.Lock()
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "zone_id": body["zone_id"], "offering_id": body["offering_id"],
-			"name": body["name"], "state": "ready", "desired_generation": 1, "observed_generation": 1,
+			"name": body["name"], "topology": topology,
+			"ipv4_enabled": body["ipv4_cidr"] != nil, "ipv6_enabled": body["ipv6_prefix"] != nil,
+			"dhcp4_enabled": dhcp4, "dhcp6_enabled": dhcp6, "ra_enabled": ra,
+			"state": "ready", "desired_generation": 1, "observed_generation": 1,
 			"created_at": "2026-01-01T00:00:00Z",
 		}
 		for _, key := range []string{"vpc_id", "ipv4_cidr", "ipv4_gateway", "ipv6_prefix", "ipv6_gateway", "provider_network_id", "external_provider_network_id"} {
@@ -581,7 +617,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		projectID := strings.Split(strings.TrimPrefix(path, "/api/v1/projects/"), "/")[0]
-		body, ok := decodeBody(w, r, "name", "template_id", "iso_id", "offering_id", "root_disk_bytes", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids")
+		body, ok := decodeBody(w, r, "name", "template_id", "iso_id", "offering_id", "root_disk_bytes", "data_disks", "network_id", "additional_network_ids", "storage_pool_id", "firmware", "tpm_enabled", "cloud_init_user_data", "ssh_key_ids")
 		if !ok {
 			return
 		}
@@ -589,11 +625,12 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "name": body["name"], "template_id": body["template_id"],
-			"offering_id": body["offering_id"], "runtime": "libvirt", "state": "queued", "cpus": 1,
+			"offering_id": body["offering_id"], "runtime": "libvirt", "firmware": "bios", "tpm_enabled": false,
+			"state": "queued", "cpus": 1,
 			"memory_bytes": 1073741824, "root_disk_bytes": 10737418240, "desired_generation": 1,
 			"observed_generation": 0, "created_at": "2026-01-01T00:00:00Z",
 		}
-		for _, key := range []string{"iso_id", "root_disk_bytes", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids"} {
+		for _, key := range []string{"iso_id", "root_disk_bytes", "firmware", "tpm_enabled", "network_id", "storage_pool_id", "cloud_init_user_data", "ssh_key_ids"} {
 			if value, ok := body[key]; ok {
 				obj[key] = value
 			}
@@ -606,6 +643,75 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.vms)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"vms": items})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/resize"):
+		parts := strings.Split(path, "/")
+		vmID := parts[6]
+		body, ok := decodeBody(w, r, "offering_id")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.vms[vmID]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "vm not found")
+			return
+		}
+		obj["offering_id"] = body["offering_id"]
+		if offering := m.vmOfferings[toString(body["offering_id"])]; offering != nil {
+			for _, key := range []string{"cpus", "memory_bytes", "root_disk_bytes"} {
+				if value, ok := offering[key]; ok {
+					obj[key] = value
+				}
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"vm": obj})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/nics"):
+		parts := strings.Split(path, "/")
+		vmID := parts[6]
+		m.mu.Lock()
+		items := listValues(m.vmNICs[vmID])
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"nics": items})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/nics"):
+		parts := strings.Split(path, "/")
+		projectID, vmID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "network_id")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		vm := m.vms[vmID]
+		if vm == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "vm not found")
+			return
+		}
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "network_id": body["network_id"], "owner_type": "vm",
+			"owner_id": vmID, "mac_address": "02:00:00:00:00:02", "ip_addresses": []any{}, "floating_ip": "",
+			"state": "pending", "desired_generation": 1, "created_at": "2026-01-01T00:00:00Z",
+		}
+		if m.vmNICs[vmID] == nil {
+			m.vmNICs[vmID] = map[string]map[string]any{}
+		}
+		m.vmNICs[vmID][id] = obj
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"nic": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.Contains(path, "/nics/"):
+		parts := strings.Split(path, "/")
+		vmID, portID := parts[6], parts[8]
+		m.mu.Lock()
+		if nics := m.vmNICs[vmID]; nics != nil {
+			delete(nics, portID)
+			if len(nics) == 0 {
+				delete(m.vmNICs, vmID)
+			}
+		}
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/actions"):
 		parts := strings.Split(path, "/")
 		id := parts[len(parts)-2]
@@ -1171,7 +1277,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/isos"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
-		body, ok := decodeBody(w, r, "name", "url", "source_url", "source_sha256", "upload_pending", "os_type", "architecture", "bootable", "size_bytes")
+		body, ok := decodeBody(w, r, "name", "url", "source_url", "source_sha256", "upload_pending", "os_type", "architecture", "firmware", "tpm_enabled", "bootable", "size_bytes")
 		if !ok {
 			return
 		}
@@ -1179,7 +1285,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := m.id()
 		obj := map[string]any{
 			"id": id, "project_id": projectID, "name": body["name"], "url": body["url"], "source_url": body["source_url"],
-			"os_type": "linux", "architecture": "amd64", "bootable": true, "size_bytes": 0,
+			"os_type": "linux", "architecture": "amd64", "firmware": "bios", "tpm_enabled": false, "bootable": true, "size_bytes": 0,
 			"state": "ready", "stored": false,
 			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
@@ -1192,7 +1298,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			obj["stored"] = false
 			obj["raw_sha256"] = ""
 		}
-		for _, key := range []string{"os_type", "architecture", "bootable", "size_bytes"} {
+		for _, key := range []string{"os_type", "architecture", "firmware", "tpm_enabled", "bootable", "size_bytes"} {
 			if value, ok := body[key]; ok {
 				obj[key] = value
 			}
@@ -2221,7 +2327,17 @@ resource "latticeve_vm" "test" {
   template_id = latticeve_template.test.id
   offering_id = latticeve_vm_offering.test.id
   network_id  = latticeve_network.test.id
+  firmware    = "uefi_secure"
+  tpm_enabled = true
 }
+
+resource "latticeve_vm_nic" "test" {
+  project_id = latticeve_project.test.id
+  vm_id      = latticeve_vm.test.id
+  network_id = latticeve_network.test.id
+}
+
+data "latticeve_secondary_storage" "current" {}
 
 resource "latticeve_vpc_route" "test" {
   project_id       = latticeve_project.test.id
@@ -2497,6 +2613,22 @@ output "vm_id" {
   value = latticeve_vm.test.id
 }
 
+output "vm_firmware" {
+  value = latticeve_vm.test.firmware
+}
+
+output "vm_tpm_enabled" {
+  value = latticeve_vm.test.tpm_enabled
+}
+
+output "vm_nic_mac" {
+  value = latticeve_vm_nic.test.mac_address
+}
+
+output "secondary_storage_state" {
+  value = data.latticeve_secondary_storage.current.state
+}
+
 output "iso_attached_vm_id" {
   value = latticeve_iso.test.attached_vm_id
 }
@@ -2656,6 +2788,10 @@ output "data_oidc_providers_count" {
 	expectOutput("instance_group_vm_count", 1)
 	expectOutput("affinity_group_vm_count", 1)
 	expectOutput("autoscale_state", "enabled")
+	expectOutput("vm_firmware", "uefi_secure")
+	expectOutput("vm_tpm_enabled", true)
+	expectOutput("vm_nic_mac", "02:00:00:00:00:02")
+	expectOutput("secondary_storage_state", "ready")
 	if outputs["iso_attached_vm_id"].Value != outputs["vm_id"].Value {
 		t.Errorf("iso attachment = %v, want vm id %v", outputs["iso_attached_vm_id"].Value, outputs["vm_id"].Value)
 	}
@@ -2708,7 +2844,7 @@ output "data_oidc_providers_count" {
 	}
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if len(api.routes) != 0 || len(api.peerings) != 0 || len(api.k3sClusters) != 0 || len(api.instanceGroups) != 0 || len(api.affinityGroups) != 0 || len(api.autoscaleGroups) != 0 || len(api.isos) != 0 || len(api.floatingIPs) != 0 || len(api.loadBalancers) != 0 || len(api.portForwardings) != 0 || len(api.vpnTunnels) != 0 || len(api.bgpPeers) != 0 || len(api.apiKeys) != 0 || len(api.oidcProviders) != 0 || len(api.projectMembers) != 0 || len(api.accountMembers) != 0 {
+	if len(api.routes) != 0 || len(api.peerings) != 0 || len(api.k3sClusters) != 0 || len(api.instanceGroups) != 0 || len(api.affinityGroups) != 0 || len(api.autoscaleGroups) != 0 || len(api.isos) != 0 || len(api.floatingIPs) != 0 || len(api.loadBalancers) != 0 || len(api.portForwardings) != 0 || len(api.vpnTunnels) != 0 || len(api.bgpPeers) != 0 || len(api.apiKeys) != 0 || len(api.oidcProviders) != 0 || len(api.projectMembers) != 0 || len(api.accountMembers) != 0 || len(api.vmNICs) != 0 {
 		t.Errorf("deletable additional resources should be removed from mock API")
 	}
 }
