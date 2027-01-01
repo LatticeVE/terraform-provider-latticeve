@@ -72,6 +72,8 @@ type mockAPI struct {
 	k3sClusters      map[string]map[string]any
 	k3sNodePools     map[string]map[string]any
 	backupTargets    map[string]map[string]any
+	backupPolicies   map[string]map[string]any
+	backups          map[string]map[string]any
 	instanceGroups   map[string]map[string]any
 	affinityGroups   map[string]map[string]any
 	autoscaleGroups  map[string]map[string]any
@@ -115,6 +117,8 @@ func newMockAPI() *mockAPI {
 		k3sClusters:      map[string]map[string]any{},
 		k3sNodePools:     map[string]map[string]any{},
 		backupTargets:    map[string]map[string]any{},
+		backupPolicies:   map[string]map[string]any{},
+		backups:          map[string]map[string]any{},
 		instanceGroups:   map[string]map[string]any{},
 		affinityGroups:   map[string]map[string]any{},
 		autoscaleGroups:  map[string]map[string]any{},
@@ -1362,6 +1366,106 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(m.backupTargets, id)
 		m.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/backup-policies"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		body, ok := decodeBody(w, r, "name", "source_type", "source_id", "backup_target_id", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		enabled := true
+		if v, ok := body["enabled"].(bool); ok {
+			enabled = v
+		}
+		retCount := 7
+		if v, ok := body["retention_count"].(float64); ok && v > 0 {
+			retCount = int(v)
+		}
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"],
+			"source_type": body["source_type"], "source_id": body["source_id"],
+			"backup_target_id": body["backup_target_id"], "interval_minutes": body["interval_minutes"],
+			"retention_count": retCount, "retention_days": body["retention_days"],
+			"quiesce": body["quiesce"] == true, "enabled": enabled,
+			"next_run_at": "2027-01-02T00:00:00Z", "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
+		}
+		m.backupPolicies[id] = obj
+		bid := m.id()
+		m.backups[bid] = map[string]any{
+			"id": bid, "project_id": projectID, "policy_id": id,
+			"backup_target_id": body["backup_target_id"],
+			"source_type":      body["source_type"], "source_id": body["source_id"],
+			"source_name": "vm", "name": "auto-backup",
+			"object_key": "backups/" + bid + ".raw", "size_bytes": 1073741824,
+			"state": "ready", "created_at": "2027-01-01T00:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"backup_policy": obj})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/backup-policies"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		m.mu.Lock()
+		items := []any{}
+		for _, item := range m.backupPolicies {
+			if item["project_id"] == projectID {
+				items = append(items, item)
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"backup_policies": items})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/backup-policies/"):
+		parts := strings.Split(path, "/")
+		projectID, id := parts[4], parts[6]
+		m.mu.Lock()
+		obj := m.backupPolicies[id]
+		m.mu.Unlock()
+		if obj == nil || obj["project_id"] != projectID {
+			writeProblem(w, http.StatusNotFound, "backup policy not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"backup_policy": obj})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/backup-policies/"):
+		parts := strings.Split(path, "/")
+		projectID, id := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "name", "backup_target_id", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.backupPolicies[id]
+		if obj == nil || obj["project_id"] != projectID {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "backup policy not found")
+			return
+		}
+		for k, v := range body {
+			obj[k] = v
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"backup_policy": obj})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/backup-policies/"):
+		parts := strings.Split(path, "/")
+		projectID, id := parts[4], parts[6]
+		m.mu.Lock()
+		if obj := m.backupPolicies[id]; obj != nil && obj["project_id"] == projectID {
+			delete(m.backupPolicies, id)
+		}
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/backups"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		m.mu.Lock()
+		items := []any{}
+		for _, item := range m.backups {
+			if item["project_id"] == projectID {
+				items = append(items, item)
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"backups": items})
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/k3s-clusters"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
@@ -2689,6 +2793,28 @@ data "latticeve_backup_targets" "all" {
   target_id = latticeve_backup_target.test.id
 }
 
+resource "latticeve_backup_policy" "test" {
+  project_id       = latticeve_project.test.id
+  name             = "nightly-vm-backup"
+  source_type      = "vm"
+  source_id        = latticeve_vm.test.id
+  backup_target_id = latticeve_backup_target.test.id
+  interval_minutes = 1440
+  retention_count  = 7
+  retention_days   = 30
+  enabled          = true
+}
+
+data "latticeve_backup_policies" "all" {
+  project_id = latticeve_project.test.id
+  policy_id  = latticeve_backup_policy.test.id
+}
+
+data "latticeve_backups" "all" {
+  project_id = latticeve_project.test.id
+  depends_on = [latticeve_backup_policy.test]
+}
+
 resource "latticeve_vpc_route" "test" {
   project_id       = latticeve_project.test.id
   vpc_id           = latticeve_vpc.a.id
@@ -3009,6 +3135,14 @@ output "backup_targets_count" {
   value = length(data.latticeve_backup_targets.all.items)
 }
 
+output "backup_policies_count" {
+  value = length(data.latticeve_backup_policies.all.items)
+}
+
+output "backups_count" {
+  value = length(data.latticeve_backups.all.items)
+}
+
 output "host_pci_passthrough" {
   value = latticeve_host_pci_device.test.passthrough_enabled
 }
@@ -3189,6 +3323,8 @@ output "data_oidc_providers_count" {
 	expectOutput("vm_nic_mac", "02:00:00:00:00:02")
 	expectOutput("secondary_storage_state", "ready")
 	expectOutput("backup_targets_count", 1)
+	expectOutput("backup_policies_count", 1)
+	expectOutput("backups_count", 1)
 	expectOutput("host_pci_passthrough", true)
 	expectOutput("vm_pci_address", "0000:01:00.0")
 	expectOutput("data_host_pci_devices_count", 1)

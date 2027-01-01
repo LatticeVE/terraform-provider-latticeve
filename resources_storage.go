@@ -398,3 +398,39 @@ func resourceBackupTarget() *schema.Resource {
 		deletePath: pathTemplate("/api/v1/backup-targets/{id}"),
 	})
 }
+
+func resourceBackupPolicy() *schema.Resource {
+	attrs := []attrSpec{
+		idAttr(),
+		field(kindString, "project_id").required().forceNew().skipCreate().validateWith(validateUUIDString).desc("Project owning the backup policy."),
+		field(kindString, "name").required().validateWith(validateText(128, true)).desc("Backup policy name."),
+		field(kindString, "source_type").required().forceNew().validateWith(validation.StringInSlice([]string{"vm", "volume", "k3s_cluster"}, false)).desc("Source resource type: vm, volume, or k3s_cluster."),
+		field(kindString, "source_id").required().forceNew().validateWith(validateUUIDString).desc("Source VM, volume, or K3s cluster UUID."),
+		field(kindString, "backup_target_id").optional().computed().validateWith(validateUUIDString).desc("Off-cluster backup target UUID. Omit to use the default enabled target."),
+		field(kindInt, "interval_minutes").required().validateWith(validation.IntBetween(15, 43200)).desc("Backup interval in minutes (15-43200)."),
+		field(kindInt, "retention_count").optional().defaultVal(7).validateWith(validation.IntBetween(1, 100)).desc("Maximum number of policy-created backups to retain (1-100)."),
+		field(kindInt, "retention_days").optional().defaultVal(0).validateWith(validation.IntBetween(0, 3650)).desc("Optional maximum backup age in days (0-3650; 0 disables age pruning)."),
+		field(kindBool, "quiesce").optional().defaultVal(false).desc("Freeze guest filesystems on KVM while backing up VM disks."),
+		field(kindBool, "enabled").optional().computed().desc("Whether the backup policy is enabled."),
+		field(kindString, "last_run_at").computed().desc("Timestamp of the last scheduled run."),
+		field(kindString, "next_run_at").computed().desc("Timestamp of the next scheduled run."),
+		field(kindString, "last_error").computed().desc("Last policy execution error, if any."),
+		field(kindString, "created_at").computed().desc("Creation timestamp."),
+		field(kindString, "updated_at").computed().desc("Update timestamp."),
+	}
+	return newResource(resourceConfig{
+		description:   "Manages a LatticeVE scheduled off-cluster backup policy for a VM, data volume, or K3s cluster.",
+		attrs:         attrs,
+		createPath:    pathTemplate("/api/v1/projects/{project_id}/backup-policies"),
+		createWrapper: "backup_policy",
+		readPath:      pathTemplate("/api/v1/projects/{project_id}/backup-policies/{id}"),
+		readWrapper:   "backup_policy",
+		readSingle:    true,
+		updatePath:    pathTemplate("/api/v1/projects/{project_id}/backup-policies/{id}"),
+		updateMethod:  "PATCH",
+		updateFields:  []string{"name", "backup_target_id", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled"},
+		updateWrapper: "backup_policy",
+		deletePath:    pathTemplate("/api/v1/projects/{project_id}/backup-policies/{id}"),
+		importFields:  []string{"project_id"},
+	})
+}
