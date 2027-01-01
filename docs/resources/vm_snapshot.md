@@ -37,6 +37,7 @@ resource "latticeve_vm_snapshot" "before_upgrade" {
 - `description` (String) Snapshot description.
 - `include_memory` (Boolean) Include VM memory in the snapshot. Unsupported by the controller and rejected when true.
 - `quiesce` (Boolean) Freeze guest filesystems on KVM while copying disks.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
@@ -48,6 +49,15 @@ resource "latticeve_vm_snapshot" "before_upgrade" {
 - `policy_id` (String) Snapshot policy UUID if created by a scheduled policy.
 - `size_bytes` (Number) Total snapshot size in bytes.
 - `state` (String) Snapshot state.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
+
 
 <a id="nestedatt--disks"></a>
 ### Nested Schema for `disks`

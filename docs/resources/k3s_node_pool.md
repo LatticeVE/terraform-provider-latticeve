@@ -57,6 +57,7 @@ resource "latticeve_k3s_node_pool" "compute" {
 - `storage_pool_id` (String) Optional storage pool UUID override.
 - `taints` (Block Set) Kubernetes node taints applied to pool nodes. (see [below for nested schema](#nestedblock--taints))
 - `template_id` (String) Optional template UUID override for pool nodes.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
@@ -79,6 +80,16 @@ Required:
 Optional:
 
 - `value` (String) Optional taint value.
+
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
+- `update` (String)
 
 ## Import
 

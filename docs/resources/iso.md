@@ -41,6 +41,7 @@ resource "latticeve_iso" "installer" {
 - `size_bytes` (Number) ISO size in bytes.
 - `source_sha256` (String) Optional expected 64-character hex SHA-256 checksum for source_url.
 - `source_url` (String, Sensitive) Public HTTPS URL to download and verify into Secondary Storage.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for VMs installed from this ISO.
 - `url` (String) Legacy external ISO URL (not cached in Secondary Storage). Omit when using source_url or image_file.
 - `vm_id` (String) Optional VM UUID to attach this stored ISO to. Legacy URL-only ISOs cannot be attached.
@@ -56,6 +57,14 @@ resource "latticeve_iso" "installer" {
 - `state` (String) ISO state.
 - `stored` (Boolean) Whether the ISO image bytes are stored in Secondary Storage.
 - `updated_at` (String) Update timestamp.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
 
 ## Import
 

@@ -63,6 +63,7 @@ resource "latticeve_network" "lan" {
 - `offering_id` (String, Deprecated) Optional legacy network profile UUID. Omit to configure topology and DHCP/RA directly on the network.
 - `provider_network_id` (String) Provider network UUID for direct L2 bridge networks (l2 topology only).
 - `ra_enabled` (Boolean) Enable IPv6 Router Advertisements. Defaults to true for routed networks with ipv6_prefix, and false otherwise.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `topology` (String) Network topology: routed (requires vpc_id) or l2 (direct provider bridge or isolated switch). Defaults to routed when vpc_id is set, or l2 otherwise.
 - `vpc_id` (String) Parent VPC UUID. Required for routed networks; forbidden for L2 networks.
 
@@ -76,6 +77,13 @@ resource "latticeve_network" "lan" {
 - `observed_generation` (Number) Observed state generation.
 - `snat_ip` (String) SNAT IP (legacy standalone routed networks only; VPC SNAT IPs are exposed on latticeve_vpc).
 - `state` (String) Network state.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `delete` (String)
 
 ## Import
 

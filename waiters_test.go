@@ -472,3 +472,82 @@ func TestVolumeDeviceNameOptionalComputed(t *testing.T) {
 		t.Fatalf("expected latticeve_volume.device_name to be Optional and Computed, got %#v", devSchema)
 	}
 }
+
+func TestWaitersRespectCallerDeadline(t *testing.T) {
+	origInterval := waitPollInterval
+	waitPollInterval = 5 * time.Millisecond
+	t.Cleanup(func() { waitPollInterval = origInterval })
+
+	longDeadline := time.Now().Add(2 * time.Hour)
+	longCtx, longCancel := context.WithDeadline(context.Background(), longDeadline)
+	defer longCancel()
+	gotCtx, gotCancel := withDefaultWaitTimeout(longCtx)
+	defer gotCancel()
+	if gotDeadline, ok := gotCtx.Deadline(); !ok || !gotDeadline.Equal(longDeadline) {
+		t.Fatalf("expected caller deadline %v to be preserved, got %v (ok=%v)", longDeadline, gotDeadline, ok)
+	}
+
+	client := testProviderClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/list":
+			writeJSON(w, http.StatusOK, map[string]any{"items": []any{map[string]any{"id": "1", "state": "creating"}}})
+		case "/single":
+			writeJSON(w, http.StatusOK, map[string]any{"item": map[string]any{"id": "1", "state": "deleting"}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"status": 404})
+		}
+	}))
+
+	shortCtx, shortCancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer shortCancel()
+	if _, err := waitForListedState(shortCtx, client, "/list", "items", "1", func(map[string]any) (bool, error) { return false, nil }); err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Fatalf("waitForListedState err=%v, want deadline exceeded", err)
+	}
+
+	shortCtx2, shortCancel2 := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer shortCancel2()
+	if err := waitForListedDeletion(shortCtx2, client, "/list", "items", "1"); err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Fatalf("waitForListedDeletion err=%v, want deadline exceeded", err)
+	}
+
+	shortCtx3, shortCancel3 := context.WithTimeout(context.Background(), 25*time.Millisecond)
+	defer shortCancel3()
+	if err := waitForSingleDeletion(shortCtx3, client, "/single", "item", "1"); err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Fatalf("waitForSingleDeletion err=%v, want deadline exceeded", err)
+	}
+}
+
+func TestLongRunningResourcesHaveTimeouts(t *testing.T) {
+	prov := Provider()
+	cases := []struct {
+		name           string
+		create, update time.Duration
+		del            time.Duration
+	}{
+		{"latticeve_vm", 30 * time.Minute, 30 * time.Minute, 20 * time.Minute},
+		{"latticeve_k3s_cluster", 45 * time.Minute, 45 * time.Minute, 30 * time.Minute},
+		{"latticeve_k3s_node_pool", 30 * time.Minute, 30 * time.Minute, 20 * time.Minute},
+		{"latticeve_iso", 45 * time.Minute, 0, 15 * time.Minute},
+		{"latticeve_vpc", 0, 0, 15 * time.Minute},
+		{"latticeve_network", 0, 0, 15 * time.Minute},
+		{"latticeve_volume", 30 * time.Minute, 30 * time.Minute, 20 * time.Minute},
+		{"latticeve_volume_snapshot", 30 * time.Minute, 0, 20 * time.Minute},
+		{"latticeve_vm_snapshot", 30 * time.Minute, 0, 20 * time.Minute},
+		{"latticeve_template", 45 * time.Minute, 0, 15 * time.Minute},
+	}
+	for _, tc := range cases {
+		res := prov.ResourcesMap[tc.name]
+		if res == nil || res.Timeouts == nil {
+			t.Fatalf("%s missing Timeouts block", tc.name)
+		}
+		if tc.create > 0 && (res.Timeouts.Create == nil || *res.Timeouts.Create != tc.create) {
+			t.Fatalf("%s Create timeout = %v, want %v", tc.name, res.Timeouts.Create, tc.create)
+		}
+		if tc.update > 0 && (res.Timeouts.Update == nil || *res.Timeouts.Update != tc.update) {
+			t.Fatalf("%s Update timeout = %v, want %v", tc.name, res.Timeouts.Update, tc.update)
+		}
+		if tc.del > 0 && (res.Timeouts.Delete == nil || *res.Timeouts.Delete != tc.del) {
+			t.Fatalf("%s Delete timeout = %v, want %v", tc.name, res.Timeouts.Delete, tc.del)
+		}
+	}
+}

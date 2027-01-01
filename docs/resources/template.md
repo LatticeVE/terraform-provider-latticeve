@@ -60,6 +60,7 @@ resource "latticeve_template" "firecracker_k3s" {
 - `source_snapshot_id` (String) Ready VM snapshot UUID to export into Secondary Storage without stopping the live VM. Requires project_id.
 - `source_url` (String, Sensitive) Optional public HTTPS URL (including presigned object-store URLs) to import asynchronously. Mutually exclusive with image_file, source_vm_id, and source_snapshot_id.
 - `source_vm_id` (String) Source stopped VM UUID to export into Secondary Storage as a reusable template. Requires project_id.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `tpm_enabled` (Boolean) Enable emulated vTPM 2.0 by default for KVM VMs launched from this template. Derived from the source VM for VM/snapshot exports.
 
 ### Read-Only
@@ -75,6 +76,14 @@ resource "latticeve_template" "firecracker_k3s" {
 - `raw_size_bytes` (Number) Imported raw image size.
 - `state` (String) Template state.
 - `updated_at` (String) Update timestamp.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
 
 ## Import
 

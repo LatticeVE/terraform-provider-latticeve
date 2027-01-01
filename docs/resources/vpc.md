@@ -35,6 +35,7 @@ resource "latticeve_vpc" "main" {
 ### Optional
 
 - `external_provider_network_id` (String) External provider network UUID for SNAT.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
@@ -45,6 +46,13 @@ resource "latticeve_vpc" "main" {
 - `snat_ip` (String) SNAT IP.
 - `state` (String) VPC state.
 - `updated_at` (String) Update timestamp.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `delete` (String)
 
 ## Import
 
