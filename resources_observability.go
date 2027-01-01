@@ -25,7 +25,7 @@ func resourceAlertWebhook() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 		field(kindString, "updated_at").computed().desc("Update timestamp."),
 	}
-	return newResource(resourceConfig{
+	res := newResource(resourceConfig{
 		description:   "Manages a cluster-wide LatticeVE alert webhook destination with optional HMAC-SHA256 signing.",
 		attrs:         attrs,
 		createPath:    pathTemplate("/api/v1/cluster/alert-webhooks"),
@@ -62,4 +62,13 @@ func resourceAlertWebhook() *schema.Resource {
 		},
 		deletePath: pathTemplate("/api/v1/cluster/alert-webhooks/{id}"),
 	})
+	res.CustomizeDiff = func(_ context.Context, d *schema.ResourceDiff, _ any) error {
+		if d.HasChange("clear_secret") || d.HasChange("secret_version") {
+			if err := d.SetNewComputed("has_secret"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return res
 }

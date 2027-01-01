@@ -110,6 +110,11 @@ type mockAPI struct {
 	smtpSettings     map[string]any
 	projectMembers   map[string]map[string]any
 	accountMembers   map[string]map[string]any
+	vpcDNSRecords    map[string]map[string]any
+	alertWebhooks    map[string]map[string]any
+	volumeSnapshots  map[string]map[string]any
+	vmSnapshots      map[string]map[string]any
+	snapshotPolicies map[string]map[string]any
 	unexpectedField  string
 }
 
@@ -167,8 +172,13 @@ func newMockAPI() *mockAPI {
 			"min_alert_severity": "warning",
 			"updated_at":         "2026-01-01T00:00:00Z",
 		},
-		projectMembers: map[string]map[string]any{},
-		accountMembers: map[string]map[string]any{},
+		projectMembers:   map[string]map[string]any{},
+		accountMembers:   map[string]map[string]any{},
+		vpcDNSRecords:    map[string]map[string]any{},
+		alertWebhooks:    map[string]map[string]any{},
+		volumeSnapshots:  map[string]map[string]any{},
+		vmSnapshots:      map[string]map[string]any{},
+		snapshotPolicies: map[string]map[string]any{},
 	}
 }
 
@@ -652,7 +662,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.vpcs)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"vpcs": items})
-	case r.Method == http.MethodGet && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes"):
+	case r.Method == http.MethodGet && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes") && !strings.Contains(path, "/dns-records"):
 		id := path[strings.LastIndex(path, "/")+1:]
 		m.mu.Lock()
 		obj := m.vpcs[id]
@@ -668,7 +678,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"vpc": obj, "subnets": []any{}, "routes": routes, "peerings": []any{}, "load_balancers": []any{}})
-	case r.Method == http.MethodPatch && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes"):
+	case r.Method == http.MethodPatch && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes") && !strings.Contains(path, "/dns-records"):
 		id := path[strings.LastIndex(path, "/")+1:]
 		body, ok := decodeBody(w, r, "name")
 		if !ok {
@@ -689,7 +699,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		obj["name"] = name
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"vpc": obj})
-	case r.Method == http.MethodDelete && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes"):
+	case r.Method == http.MethodDelete && strings.Contains(path, "/vpcs/") && !strings.Contains(path, "/routes") && !strings.Contains(path, "/dns-records"):
 		id := path[strings.LastIndex(path, "/")+1:]
 		m.mu.Lock()
 		delete(m.vpcs, id)
@@ -2324,6 +2334,225 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(m.accountMembers, id)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusNoContent, nil)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vpcs/") && strings.HasSuffix(path, "/dns-records"):
+		parts := strings.Split(path, "/")
+		projectID, vpcID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "hostname", "ip_addresses")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "vpc_id": vpcID,
+			"hostname": body["hostname"], "ip_addresses": body["ip_addresses"],
+			"created_at": "2026-12-31T00:00:00Z", "updated_at": "2026-12-31T00:00:00Z",
+		}
+		m.vpcDNSRecords[id] = obj
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"record": resp})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vpcs/") && strings.HasSuffix(path, "/dns-records"):
+		parts := strings.Split(path, "/")
+		vpcID := parts[6]
+		m.mu.Lock()
+		items := make([]map[string]any, 0, len(m.vpcDNSRecords))
+		for _, rec := range m.vpcDNSRecords {
+			if toString(rec["vpc_id"]) == vpcID {
+				items = append(items, maps.Clone(rec))
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"records": items, "auto_records": []map[string]any{}})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vpcs/") && strings.Contains(path, "/dns-records/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.vpcDNSRecords, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusNoContent, nil)
+	case r.Method == http.MethodPost && path == "/api/v1/cluster/alert-webhooks":
+		body, ok := decodeBody(w, r, "name", "url", "secret", "min_severity", "categories", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		enabled := true
+		if v, exists := body["enabled"].(bool); exists {
+			enabled = v
+		}
+		categories := []any{}
+		if v, exists := body["categories"].([]any); exists {
+			categories = v
+		}
+		obj := map[string]any{
+			"id": id, "name": body["name"], "url": body["url"],
+			"min_severity": body["min_severity"], "categories": categories,
+			"enabled": enabled, "has_secret": toString(body["secret"]) != "",
+			"last_status_code": float64(0), "last_error": "", "last_delivered_at": "",
+			"created_at": "2026-12-31T00:00:00Z", "updated_at": "2026-12-31T00:00:00Z",
+		}
+		m.alertWebhooks[id] = obj
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"webhook": resp})
+	case r.Method == http.MethodGet && path == "/api/v1/cluster/alert-webhooks":
+		m.mu.Lock()
+		items := listValues(m.alertWebhooks)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"webhooks": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/cluster/alert-webhooks/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		body, ok := decodeBody(w, r, "name", "url", "secret", "min_severity", "categories", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.alertWebhooks[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "webhook not found")
+			return
+		}
+		for k, v := range body {
+			if k == "secret" {
+				obj["has_secret"] = toString(v) != ""
+				continue
+			}
+			obj[k] = v
+		}
+		obj["updated_at"] = "2026-12-31T00:00:01Z"
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"webhook": resp})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/cluster/alert-webhooks/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.alertWebhooks, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusNoContent, nil)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/volume-snapshots"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		body, ok := decodeBody(w, r, "volume_id", "name", "description")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "volume_id": body["volume_id"],
+			"name": body["name"], "description": toString(body["description"]),
+			"size_bytes": float64(1073741824), "format": "raw",
+			"host_id": testPCIHostID, "storage_pool_id": "pool-1",
+			"error": "", "policy_id": "", "state": "ready",
+			"created_at": "2026-12-31T00:00:00Z",
+		}
+		m.volumeSnapshots[id] = obj
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"snapshot": resp})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/volume-snapshots"):
+		m.mu.Lock()
+		items := listValues(m.volumeSnapshots)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/volume-snapshots/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.volumeSnapshots, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusNoContent, nil)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/vm-snapshots"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		body, ok := decodeBody(w, r, "vm_id", "name", "description", "include_memory", "quiesce")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "vm_id": body["vm_id"],
+			"name": body["name"], "description": toString(body["description"]),
+			"size_bytes": float64(10737418240), "host_id": testPCIHostID,
+			"disks": []map[string]any{
+				{"kind": "root", "disk_id": "disk-1", "volume_id": "", "device_name": "vda", "format": "qcow2", "size_bytes": float64(10737418240), "storage_pool_id": "pool-1"},
+			},
+			"error": "", "policy_id": "", "state": "ready",
+			"created_at": "2026-12-31T00:00:00Z",
+		}
+		m.vmSnapshots[id] = obj
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"snapshot": resp})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/vm-snapshots"):
+		m.mu.Lock()
+		items := listValues(m.vmSnapshots)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"snapshots": items})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vm-snapshots/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.vmSnapshots, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusNoContent, nil)
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/snapshot-policies"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		body, ok := decodeBody(w, r, "name", "target_type", "target_id", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		id := m.id()
+		enabled := true
+		if v, exists := body["enabled"].(bool); exists {
+			enabled = v
+		}
+		obj := map[string]any{
+			"id": id, "project_id": projectID, "name": body["name"],
+			"target_type": body["target_type"], "target_id": body["target_id"],
+			"interval_minutes": body["interval_minutes"], "retention_count": body["retention_count"],
+			"retention_days": body["retention_days"], "quiesce": body["quiesce"],
+			"enabled": enabled, "last_run_at": "", "next_run_at": "2026-12-31T01:00:00Z",
+			"last_error": "", "created_at": "2026-12-31T00:00:00Z", "updated_at": "2026-12-31T00:00:00Z",
+		}
+		m.snapshotPolicies[id] = obj
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"policy": resp})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/snapshot-policies"):
+		m.mu.Lock()
+		items := listValues(m.snapshotPolicies)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"policies": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/snapshot-policies/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		body, ok := decodeBody(w, r, "name", "interval_minutes", "retention_count", "retention_days", "quiesce", "enabled")
+		if !ok {
+			return
+		}
+		m.mu.Lock()
+		obj := m.snapshotPolicies[id]
+		if obj == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "policy not found")
+			return
+		}
+		for k, v := range body {
+			obj[k] = v
+		}
+		obj["updated_at"] = "2026-12-31T00:00:01Z"
+		resp := maps.Clone(obj)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"policy": resp})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/snapshot-policies/"):
+		id := path[strings.LastIndex(path, "/")+1:]
+		m.mu.Lock()
+		delete(m.snapshotPolicies, id)
+		m.mu.Unlock()
+		writeJSON(w, http.StatusNoContent, nil)
 	default:
 		writeProblem(w, http.StatusNotFound, fmt.Sprintf("unhandled %s %s", r.Method, path))
 	}
@@ -3127,6 +3356,54 @@ resource "latticeve_volume" "test" {
   size_bytes = 1073741824
 }
 
+resource "latticeve_vpc_dns_record" "test" {
+  project_id   = latticeve_project.test.id
+  vpc_id       = latticeve_vpc.a.id
+  hostname     = "api.internal"
+  ip_addresses = ["10.20.1.50", "10.20.1.51"]
+}
+
+data "latticeve_vpc_dns_records" "test" {
+  project_id = latticeve_project.test.id
+  vpc_id     = latticeve_vpc.a.id
+  depends_on = [latticeve_vpc_dns_record.test]
+}
+
+resource "latticeve_alert_webhook" "test" {
+  name         = "pager"
+  url          = "https://alerts.example.invalid/hook"
+  secret       = "wh-secret"
+  min_severity = "warning"
+  categories   = ["infrastructure", "security"]
+  enabled      = true
+}
+
+resource "latticeve_volume_snapshot" "test" {
+  project_id  = latticeve_project.test.id
+  volume_id   = latticeve_volume.test.id
+  name        = "vol-snap-1"
+  description = "daily volume snap"
+}
+
+resource "latticeve_vm_snapshot" "test" {
+  project_id  = latticeve_project.test.id
+  vm_id       = latticeve_vm.test.id
+  name        = "vm-snap-1"
+  description = "daily vm snap"
+  quiesce     = true
+}
+
+resource "latticeve_snapshot_policy" "test" {
+  project_id       = latticeve_project.test.id
+  name             = "nightly-vol"
+  target_type      = "volume"
+  target_id        = latticeve_volume.test.id
+  interval_minutes = 60
+  retention_count  = 7
+  retention_days   = 30
+  enabled          = true
+}
+
 resource "latticeve_api_key" "test" {
   name            = "ci"
   expires_in_days = 30
@@ -3823,6 +4100,25 @@ resource "latticeve_account_member" "test" {
   role           = %q
 }
 
+resource "latticeve_alert_webhook" "test" {
+  name         = "ops-hook"
+  url          = "https://alerts.example.invalid/hook"
+  secret       = "wh-initial"
+  min_severity = "warning"
+  categories   = ["infrastructure"]
+  enabled      = true
+}
+
+resource "latticeve_snapshot_policy" "test" {
+  project_id       = latticeve_project.test.id
+  name             = "vol-policy"
+  target_type      = "volume"
+  target_id        = latticeve_volume.test.id
+  interval_minutes = 60
+  retention_count  = 5
+  enabled          = true
+}
+
 output "project_id" { value = latticeve_project.test.id }
 output "project_name" { value = latticeve_project.test.name }
 output "zone_id" { value = latticeve_zone.test.id }
@@ -3854,6 +4150,12 @@ output "smtp_alert_count" { value = length(latticeve_smtp_settings.test.alert_re
 output "smtp_has_password" { value = latticeve_smtp_settings.test.has_password }
 output "project_member_role" { value = latticeve_project_member.test.role }
 output "account_member_role" { value = latticeve_account_member.test.role }
+output "alert_webhook_severity" { value = latticeve_alert_webhook.test.min_severity }
+output "alert_webhook_has_secret" { value = latticeve_alert_webhook.test.has_secret }
+output "alert_webhook_cat_count" { value = length(latticeve_alert_webhook.test.categories) }
+output "snap_policy_interval" { value = latticeve_snapshot_policy.test.interval_minutes }
+output "snap_policy_retention" { value = latticeve_snapshot_policy.test.retention_count }
+output "snap_policy_enabled" { value = latticeve_snapshot_policy.test.enabled }
 output "vm_one_id" { value = latticeve_vm.one.id }
 output "vm_two_id" { value = latticeve_vm.two.id }
 `, server.URL, "disabled", "", 8080, 1073741824, "one", "one", "one", 1, 2, 1, "enabled", "one", 0, false, "stable", "SSO", true, "project_reader", "account_reader")
@@ -4073,6 +4375,25 @@ resource "latticeve_account_member" "test" {
   role           = "account_admin"
 }
 
+resource "latticeve_alert_webhook" "test" {
+  name         = "ops-hook"
+  url          = "https://alerts.example.invalid/hook"
+  clear_secret = true
+  min_severity = "critical"
+  categories   = ["infrastructure", "security"]
+  enabled      = true
+}
+
+resource "latticeve_snapshot_policy" "test" {
+  project_id       = latticeve_project.test.id
+  name             = "vol-policy"
+  target_type      = "volume"
+  target_id        = latticeve_volume.test.id
+  interval_minutes = 120
+  retention_count  = 3
+  enabled          = false
+}
+
 output "project_id" { value = latticeve_project.test.id }
 output "project_name" { value = latticeve_project.test.name }
 output "zone_id" { value = latticeve_zone.test.id }
@@ -4104,6 +4425,12 @@ output "smtp_alert_count" { value = length(latticeve_smtp_settings.test.alert_re
 output "smtp_has_password" { value = latticeve_smtp_settings.test.has_password }
 output "project_member_role" { value = latticeve_project_member.test.role }
 output "account_member_role" { value = latticeve_account_member.test.role }
+output "alert_webhook_severity" { value = latticeve_alert_webhook.test.min_severity }
+output "alert_webhook_has_secret" { value = latticeve_alert_webhook.test.has_secret }
+output "alert_webhook_cat_count" { value = length(latticeve_alert_webhook.test.categories) }
+output "snap_policy_interval" { value = latticeve_snapshot_policy.test.interval_minutes }
+output "snap_policy_retention" { value = latticeve_snapshot_policy.test.retention_count }
+output "snap_policy_enabled" { value = latticeve_snapshot_policy.test.enabled }
 output "vm_one_id" { value = latticeve_vm.one.id }
 output "vm_two_id" { value = latticeve_vm.two.id }
 `, server.URL)
@@ -4193,6 +4520,12 @@ output "vm_two_id" { value = latticeve_vm.two.id }
 	expect(initial, "smtp_has_password", true)
 	expect(initial, "project_member_role", "project_reader")
 	expect(initial, "account_member_role", "account_reader")
+	expect(initial, "alert_webhook_severity", "warning")
+	expect(initial, "alert_webhook_has_secret", true)
+	expect(initial, "alert_webhook_cat_count", 1)
+	expect(initial, "snap_policy_interval", 60)
+	expect(initial, "snap_policy_retention", 5)
+	expect(initial, "snap_policy_enabled", true)
 
 	changed := apply(updated)
 	expect(changed, "project_id", initial["project_id"])
@@ -4226,6 +4559,12 @@ output "vm_two_id" { value = latticeve_vm.two.id }
 	expect(changed, "smtp_has_password", true)
 	expect(changed, "project_member_role", "project_admin")
 	expect(changed, "account_member_role", "account_admin")
+	expect(changed, "alert_webhook_severity", "critical")
+	expect(changed, "alert_webhook_has_secret", false)
+	expect(changed, "alert_webhook_cat_count", 2)
+	expect(changed, "snap_policy_interval", 120)
+	expect(changed, "snap_policy_retention", 3)
+	expect(changed, "snap_policy_enabled", false)
 
 	planOut, err := run("plan", "-detailed-exitcode", "-input=false", "-no-color")
 	if err != nil {
