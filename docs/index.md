@@ -12,7 +12,7 @@ The LatticeVE provider manages infrastructure and tenancy resources through the 
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record` and `latticeve_vpc_dns_records`). |
+| `main` / `0.5.x` | `0.5.x` | Adds native OVN internal VPC DNS (`latticeve_vpc_dns_record`, `latticeve_vpc_dns_records`) and KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_host_pci_devices`, `latticeve_pci_devices`, `latticeve_vm.pci_device_ids`). |
 | `0.4.x` | `0.4.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, and deleting unused global instance types. Core endpoints remain compatible with `0.3.x` / `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
 | `0.1.0` | `0.1.x` | Initial provider release. |
@@ -68,7 +68,7 @@ The current LatticeVE API has no DELETE endpoints for these resources. Terraform
 
 ## Import
 
-Resources with parent IDs support Terraform import using `<parent-id>/<resource-id>` (or `<project-id>/<vpc-id>/<route-id>` for `latticeve_vpc_route`, `<project-id>/<vpc-id>/<record-id>` for `latticeve_vpc_dns_record`, `<project-id>/<security-group-id>/<rule-id>` for `latticeve_security_group_rule`). Templates and offerings accept `<resource-id>` for global resources or `<project-id>/<resource-id>` for project-private resources.
+Resources with parent IDs support Terraform import using `<parent-id>/<resource-id>` (or `<project-id>/<vpc-id>/<route-id>` for `latticeve_vpc_route`, `<project-id>/<vpc-id>/<record-id>` for `latticeve_vpc_dns_record`, `<zone-id>/<host-id>/<device-id>` for `latticeve_host_pci_device`, `<project-id>/<vm-id>/<pci-device-id>` for `latticeve_vm_pci_device`, `<project-id>/<security-group-id>/<rule-id>` for `latticeve_security_group_rule`). Templates and offerings accept `<resource-id>` for global resources or `<project-id>/<resource-id>` for project-private resources.
 
 ## Limitations
 

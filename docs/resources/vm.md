@@ -48,6 +48,7 @@ resource "latticeve_vm" "web" {
 - `firmware` (String) Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting).
 - `iso_id` (String) Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id.
 - `network_id` (String) Project network UUID.
+- `pci_device_ids` (List of String) Optional passthrough-enabled host PCI/GPU device UUIDs on the same host (KVM VMs only, up to 8 devices).
 - `root_disk_bytes` (Number) Optional custom root disk size in bytes (512-byte aligned). Defaults to the instance type's root_disk_bytes.
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into the VM.
 - `storage_pool_id` (String) Storage pool UUID. Omit for automatic placement.
