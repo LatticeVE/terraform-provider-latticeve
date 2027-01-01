@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -226,6 +227,11 @@ func resourceVM() *schema.Resource {
 			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/vms", d), "vms", d.Id())
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(30 * time.Minute),
+			Update: schema.DefaultTimeout(30 * time.Minute),
+			Delete: schema.DefaultTimeout(20 * time.Minute),
+		},
 	})
 	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
 		if d.Id() != "" {
@@ -301,6 +307,9 @@ func resourceNetwork() *schema.Resource {
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/networks/{id}"),
 		waitDelete:    true,
 		importFields:  []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Delete: schema.DefaultTimeout(15 * time.Minute),
+		},
 	})
 }
 
@@ -334,6 +343,9 @@ func resourceVPC() *schema.Resource {
 		deletePath:    pathTemplate("/api/v1/projects/{project_id}/vpcs/{id}"),
 		waitDelete:    true,
 		importFields:  []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Delete: schema.DefaultTimeout(15 * time.Minute),
+		},
 	})
 }
 
@@ -482,6 +494,11 @@ func resourceK3sCluster() *schema.Resource {
 			return waitForSingleDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/k3s-clusters/{id}", d), "cluster", d.Id())
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(45 * time.Minute),
+			Update: schema.DefaultTimeout(45 * time.Minute),
+			Delete: schema.DefaultTimeout(30 * time.Minute),
+		},
 	})
 	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
 		if toString(d.Get("runtime")) == "firecracker" {
@@ -547,6 +564,11 @@ func resourceK3sNodePool() *schema.Resource {
 			return waitForSingleDeletion(ctx, client, path, "node_pool", d.Id())
 		},
 		importFields: []string{"project_id", "cluster_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(30 * time.Minute),
+			Update: schema.DefaultTimeout(30 * time.Minute),
+			Delete: schema.DefaultTimeout(20 * time.Minute),
+		},
 	})
 }
 
@@ -917,6 +939,10 @@ func resourceISO() *schema.Resource {
 			return nil
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(45 * time.Minute),
+			Delete: schema.DefaultTimeout(15 * time.Minute),
+		},
 	})
 	return res
 }

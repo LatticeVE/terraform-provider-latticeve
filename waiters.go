@@ -22,8 +22,15 @@ func deletionErrorDetail(obj map[string]any) string {
 	return "the controller reported an error during deletion"
 }
 
+func withDefaultWaitTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, providerWaitTimeout)
+}
+
 func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, id string, evaluate func(map[string]any) (bool, error)) (map[string]any, error) {
-	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	waitCtx, cancel := withDefaultWaitTimeout(ctx)
 	defer cancel()
 	for {
 		data, err := client.Get(waitCtx, listPath, nil)
@@ -54,7 +61,7 @@ func waitForListedState(ctx context.Context, client *Client, listPath, wrapper, 
 }
 
 func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrapper, id string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	waitCtx, cancel := withDefaultWaitTimeout(ctx)
 	defer cancel()
 	query := url.Values{"include_deleting": {"true"}}
 	for {
@@ -88,7 +95,7 @@ func waitForListedDeletion(ctx context.Context, client *Client, listPath, wrappe
 }
 
 func waitForSingleDeletion(ctx context.Context, client *Client, path, wrapper, id string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, providerWaitTimeout)
+	waitCtx, cancel := withDefaultWaitTimeout(ctx)
 	defer cancel()
 	query := url.Values{"include_deleting": {"true"}}
 	for {

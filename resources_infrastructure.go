@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
@@ -401,6 +402,10 @@ func resourceTemplate() *schema.Resource {
 	res := newResource(resourceConfig{
 		description: "Registers a LatticeVE VM template, optionally uploads its raw image, and deletes unreferenced templates.",
 		attrs:       attrs,
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(45 * time.Minute),
+			Delete: schema.DefaultTimeout(15 * time.Minute),
+		},
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			imageFile := strings.TrimSpace(toString(d.Get("image_file")))
 			sourceURL := strings.TrimSpace(toString(d.Get("source_url")))

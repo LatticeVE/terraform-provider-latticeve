@@ -88,6 +88,7 @@ resource "latticeve_k3s_cluster" "firecracker" {
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into libvirt nodes. Not supported for Firecracker.
 - `storage_pool_id` (String) Storage pool UUID.
 - `template_id` (String) Optional node template UUID. For Firecracker clusters, omit to auto-resolve the ready official image matching k3s_version; update in-place alongside k3s_version during rolling upgrades.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `upgrade_channel` (String) Automatic upgrade channel: stable, latest, or patch.
 - `worker_count` (Number) Worker count.
 
@@ -108,6 +109,16 @@ resource "latticeve_k3s_cluster" "firecracker" {
 - `observed_generation` (Number) Observed state generation.
 - `state` (String) Cluster state.
 - `updated_at` (String) Update timestamp.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
+- `update` (String)
+
 
 <a id="nestedatt--nodes"></a>
 ### Nested Schema for `nodes`

@@ -755,6 +755,7 @@ type resourceConfig struct {
 
 	importFields []string
 	importCustom func(context.Context, *schema.ResourceData, any) ([]*schema.ResourceData, error)
+	timeouts     *schema.ResourceTimeout
 }
 
 func newResource(cfg resourceConfig) *schema.Resource {
@@ -764,6 +765,9 @@ func newResource(cfg resourceConfig) *schema.Resource {
 		CreateContext: makeCreate(cfg),
 		ReadContext:   makeRead(cfg),
 		DeleteContext: makeDelete(cfg),
+	}
+	if cfg.timeouts != nil {
+		r.Timeouts = cfg.timeouts
 	}
 	if cfg.updatePath != nil || cfg.updateCustom != nil {
 		r.UpdateContext = makeUpdate(cfg)

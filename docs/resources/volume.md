@@ -49,6 +49,7 @@ resource "latticeve_volume" "restored" {
 - `size_bytes` (Number) Volume size in bytes (minimum 1 GiB, multiple of 512). Defaults from the source snapshot when cloning. Resize is grow-only.
 - `source_snapshot_id` (String) Ready volume snapshot UUID to clone into this volume.
 - `storage_pool_id` (String) Storage pool UUID. Omit for automatic placement; clones must use the snapshot's pool.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `vm_id` (String) Optional VM UUID to attach the volume to (running KVM instances hotplug asynchronously).
 - `zone_id` (String) Zone UUID. Defaults from source_snapshot_id when cloning.
 
@@ -59,6 +60,15 @@ resource "latticeve_volume" "restored" {
 - `id` (String) LatticeVE resource UUID.
 - `state` (String) Volume state.
 - `updated_at` (String) Update timestamp.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
+- `update` (String)
 
 ## Import
 

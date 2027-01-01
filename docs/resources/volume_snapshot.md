@@ -41,6 +41,7 @@ resource "latticeve_volume" "restored" {
 ### Optional
 
 - `description` (String) Snapshot description.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 
 ### Read-Only
 
@@ -53,6 +54,14 @@ resource "latticeve_volume" "restored" {
 - `size_bytes` (Number) Snapshot size in bytes.
 - `state` (String) Snapshot state.
 - `storage_pool_id` (String) Storage pool storing the snapshot artifact.
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
 
 ## Notes
 

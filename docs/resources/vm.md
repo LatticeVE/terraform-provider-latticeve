@@ -57,6 +57,7 @@ resource "latticeve_vm" "web" {
 - `ssh_key_ids` (Set of String) Project SSH key UUIDs injected into the VM.
 - `storage_pool_id` (String) Storage pool UUID. Omit for automatic placement.
 - `template_id` (String) Boot template UUID. Mutually exclusive with iso_id, source_vm_id, and source_snapshot_id.
+- `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `tpm_enabled` (Boolean) Optional emulated vTPM 2.0 device for KVM VMs (defaults to template/ISO setting; requires swtpm on host).
 
 ### Read-Only
@@ -93,6 +94,16 @@ Optional:
 - `format` (String) Disk format: raw or qcow2 (Firecracker requires raw).
 - `name` (String) Optional volume name (defaults to <vm-name>-disk-<index>).
 - `storage_pool_id` (String) Optional storage pool UUID (defaults to the VM storage pool).
+
+
+<a id="nestedblock--timeouts"></a>
+### Nested Schema for `timeouts`
+
+Optional:
+
+- `create` (String)
+- `delete` (String)
+- `update` (String)
 
 ## Import
 

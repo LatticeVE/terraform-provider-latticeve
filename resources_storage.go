@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -186,6 +187,11 @@ func resourceVolume() *schema.Resource {
 			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/volumes", d), "volumes", d.Id())
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(30 * time.Minute),
+			Update: schema.DefaultTimeout(30 * time.Minute),
+			Delete: schema.DefaultTimeout(20 * time.Minute),
+		},
 	})
 	res.CustomizeDiff = func(_ context.Context, d *schema.ResourceDiff, _ any) error {
 		if d.Id() == "" || !d.HasChange("size_bytes") {
@@ -242,6 +248,10 @@ func resourceVolumeSnapshot() *schema.Resource {
 			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/volume-snapshots", d), "snapshots", d.Id())
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(30 * time.Minute),
+			Delete: schema.DefaultTimeout(20 * time.Minute),
+		},
 	})
 }
 
@@ -309,6 +319,10 @@ func resourceVMSnapshot() *schema.Resource {
 			return waitForListedDeletion(ctx, client, resolvePath("/api/v1/projects/{project_id}/vm-snapshots", d), "snapshots", d.Id())
 		},
 		importFields: []string{"project_id"},
+		timeouts: &schema.ResourceTimeout{
+			Create: schema.DefaultTimeout(30 * time.Minute),
+			Delete: schema.DefaultTimeout(20 * time.Minute),
+		},
 	})
 }
 
