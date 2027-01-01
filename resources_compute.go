@@ -331,19 +331,19 @@ func resourceK3sCluster() *schema.Resource {
 func resourceK3sNodePool() *schema.Resource {
 	attrs := []attrSpec{
 		idAttr(),
-		field(kindString, "project_id").required().forceNew().validateWith(validateUUIDString).desc("Project UUID."),
-		field(kindString, "cluster_id").required().forceNew().validateWith(validateUUIDString).desc("Owning K3s cluster UUID."),
+		field(kindString, "project_id").required().forceNew().skipCreate().normalizeLower().validateWith(validateUUIDString).desc("Project UUID."),
+		field(kindString, "cluster_id").required().forceNew().skipCreate().normalizeLower().validateWith(validateUUIDString).desc("Owning K3s cluster UUID."),
 		field(kindString, "name").required().forceNew().desc("Node pool name (lowercase DNS label, 1-63 chars)."),
-		field(kindString, "offering_id").required().forceNew().validateWith(validateUUIDString).desc("Instance type UUID for pool nodes."),
+		field(kindString, "offering_id").required().forceNew().normalizeLower().validateWith(validateUUIDString).desc("Instance type UUID for pool nodes."),
 		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("Node CPU architecture: amd64 or arm64."),
-		field(kindString, "template_id").optional().computed().forceNew().validateWith(validateUUIDString).desc("Optional template UUID override for pool nodes."),
-		field(kindString, "storage_pool_id").optional().computed().forceNew().validateWith(validateUUIDString).desc("Optional storage pool UUID override."),
+		field(kindString, "template_id").optional().forceNew().clearIfMissing().normalizeLower().validateWith(validateUUIDString).desc("Optional template UUID override for pool nodes."),
+		field(kindString, "storage_pool_id").optional().forceNew().clearIfMissing().normalizeLower().validateWith(validateUUIDString).desc("Optional storage pool UUID override."),
 		field(kindInt, "desired_count").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Desired number of worker nodes in this pool."),
 		field(kindBool, "autoscale_enabled").optional().computed().desc("Enable autoscaling for this pool."),
 		field(kindInt, "min_nodes").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Minimum nodes when autoscaling."),
 		field(kindInt, "max_nodes").optional().computed().validateWith(validation.IntBetween(0, 100)).desc("Maximum nodes when autoscaling."),
-		field(kindMapString, "labels").optional().computed().desc("Kubernetes node labels applied to pool nodes."),
-		field(kindListObject, "taints").optional().computed().elem(
+		field(kindMapString, "labels").optional().clearIfMissing().desc("Kubernetes node labels applied to pool nodes."),
+		field(kindListObject, "taints").optional().clearIfMissing().elem(
 			field(kindString, "key").required().desc("Taint key."),
 			field(kindString, "value").optional().desc("Optional taint value."),
 			field(kindString, "effect").required().validateWith(validation.StringInSlice([]string{"NoSchedule", "PreferNoSchedule", "NoExecute"}, false)).desc("Taint effect."),

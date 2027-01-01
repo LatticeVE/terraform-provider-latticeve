@@ -40,6 +40,7 @@ type attrSpec struct {
 	noUpdate           bool
 	noSet              bool
 	clearIfMissingFlag bool
+	lowerFlag          bool
 	objFlag            bool
 	description        string
 	deprecatedMsg      string
@@ -99,6 +100,7 @@ func (a attrSpec) validateWith(fn schema.SchemaValidateFunc) attrSpec {
 }
 func (a attrSpec) inputOnly() attrSpec      { a.noSet = true; return a }
 func (a attrSpec) clearIfMissing() attrSpec { a.clearIfMissingFlag = true; return a }
+func (a attrSpec) normalizeLower() attrSpec { a.lowerFlag = true; return a }
 func (a attrSpec) notSent() attrSpec        { a.noSend = true; return a }
 func (a attrSpec) skipCreate() attrSpec     { a.noCreate = true; return a }
 func (a attrSpec) skipUpdate() attrSpec     { a.noUpdate = true; return a }
@@ -153,6 +155,12 @@ func buildSchema(attrs []attrSpec) map[string]*schema.Schema {
 		}
 		if a.validate != nil {
 			s.ValidateFunc = a.validate
+		}
+		if a.lowerFlag {
+			s.StateFunc = func(v any) string {
+				str, _ := v.(string)
+				return strings.ToLower(strings.TrimSpace(str))
+			}
 		}
 		switch a.kind {
 		case kindListString, kindSetString:
@@ -303,6 +311,10 @@ func setAttrsWithExtras(d *schema.ResourceData, attrs []attrSpec, item map[strin
 					zero = 0.0
 				case kindBool:
 					zero = false
+				case kindMapString:
+					zero = map[string]any{}
+				case kindListObject, kindListString, kindSetString:
+					zero = []any{}
 				default:
 					continue
 				}

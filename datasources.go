@@ -10,11 +10,19 @@ import (
 type listDataSourceConfig struct {
 	description string
 	parents     []attrSpec
+	idFilter    string
 	path        func(*schema.ResourceData) string
 	wrapper     string
 	items       []attrSpec
 	transform   func(map[string]any)
 	filter      func(map[string]any, *schema.ResourceData) bool
+}
+
+func (cfg listDataSourceConfig) idFilterField() string {
+	if cfg.idFilter != "" {
+		return cfg.idFilter
+	}
+	return "id"
 }
 
 func computedAttrs(attrs []attrSpec) []attrSpec {
@@ -39,8 +47,9 @@ func computedAttrs(attrs []attrSpec) []attrSpec {
 
 func newListDataSource(cfg listDataSourceConfig) *schema.Resource {
 	parents := append([]attrSpec{}, cfg.parents...)
+	idFilterField := cfg.idFilterField()
 	parents = append(parents,
-		field(kindString, "id").optional().desc("Filter results by resource UUID."),
+		field(kindString, idFilterField).optional().desc("Filter results by resource UUID."),
 		field(kindString, "name").optional().desc("Filter results by resource name."),
 	)
 	parentSchema := buildSchema(parents)
@@ -64,7 +73,7 @@ func newListDataSource(cfg listDataSourceConfig) *schema.Resource {
 			if err != nil {
 				return diag.FromErr(err)
 			}
-			filterID := toString(d.Get("id"))
+			filterID := toString(d.Get(cfg.idFilterField()))
 			filterName := toString(d.Get("name"))
 			filtered := make([]map[string]any, 0, len(rawItems))
 			for _, item := range rawItems {
@@ -397,6 +406,7 @@ func dataSourceK3sClusters() *schema.Resource {
 func dataSourceK3sNodePools() *schema.Resource {
 	return newListDataSource(listDataSourceConfig{
 		description: "Lists worker node pools for a LatticeVE K3s cluster.",
+		idFilter:    "pool_id",
 		parents: []attrSpec{
 			field(kindString, "project_id").required().desc("Project UUID."),
 			field(kindString, "cluster_id").required().desc("K3s cluster UUID."),

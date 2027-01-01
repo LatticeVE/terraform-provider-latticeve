@@ -22,11 +22,12 @@ Lists worker node pools for a LatticeVE K3s cluster.
 
 ### Optional
 
-- `id` (String) Filter results by resource UUID.
 - `name` (String) Filter results by resource name.
+- `pool_id` (String) Filter results by resource UUID.
 
 ### Read-Only
 
+- `id` (String) The ID of this resource.
 - `items` (List of Object) (see [below for nested schema](#nestedatt--items))
 
 <a id="nestedatt--items"></a>
