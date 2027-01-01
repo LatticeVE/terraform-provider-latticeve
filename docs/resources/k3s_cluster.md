@@ -119,13 +119,17 @@ Read-Only:
 - `id` (String)
 - `k3s_version` (String)
 - `node_ip` (String)
+- `node_name` (String)
 - `ordinal` (Number)
 - `port_id` (String)
 - `project_id` (String)
+- `replace_reason` (String)
+- `replace_requested_at` (String)
 - `role` (String)
 - `state` (String)
 - `updated_at` (String)
 - `vm_id` (String)
+- `vm_state` (String)
 
 ## Firecracker SSH
 
