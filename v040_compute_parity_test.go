@@ -9,6 +9,18 @@ import (
 	"testing"
 )
 
+func TestAutoScaleGroupSchemaMatchesBackendContract(t *testing.T) {
+	res := resourceAutoScaleGroup()
+	for _, name := range []string{"firmware", "tpm_enabled", "additional_network_ids"} {
+		if _, ok := res.Schema[name]; ok {
+			t.Errorf("autoscale group must not expose unsupported field %q", name)
+		}
+	}
+	if !res.Schema["offering_id"].ForceNew {
+		t.Fatal("autoscale group offering_id must be ForceNew because the backend has no resize endpoint")
+	}
+}
+
 func TestV040VMResizeFirmwareAndNIC(t *testing.T) {
 	const (
 		projectID  = "00000000-0000-4000-8000-000000000010"

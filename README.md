@@ -98,7 +98,7 @@ List data sources cover the corresponding resources (plus `latticeve_ports` for 
 
 ### Create-only resources
 
-The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, or global `latticeve_network_profile` / deprecated `latticeve_vm_offering` / `latticeve_network_offering`. Unused global `latticeve_instance_type` resources support real deletion, and project-private instance types, network profiles, and deprecated offerings support real deletion when unused. Terraform `destroy` removes remaining global create-only resources from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
+The current LatticeVE API does not expose DELETE endpoints for `latticeve_account`, `latticeve_host`, `latticeve_storage_pool`, `latticeve_provider_network`, or global `latticeve_network_profile` / `latticeve_network_offering`. Unused global `latticeve_instance_type` and deprecated `latticeve_vm_offering` resources support real deletion, and project-private network profiles and deprecated offerings support real deletion when unused. Terraform `destroy` removes remaining global create-only resources from state and emits a warning; the controller objects remain. `latticeve_project` and `latticeve_zone` support real deletion when empty.
 
 `latticeve_smtp_settings` is also a singleton with no DELETE endpoint. It requires a system-admin API key; `destroy` removes it from state and leaves the controller settings unchanged.
 
