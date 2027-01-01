@@ -14,6 +14,39 @@ import (
 	"testing"
 )
 
+const (
+	testPCIZoneID   = "11111111-1111-4111-8111-111111111111"
+	testPCIHostID   = "22222222-2222-4222-8222-222222222222"
+	testPCIDeviceID = "55555555-5555-4555-8555-555555555555"
+)
+
+func mockPCIDevice() map[string]any {
+	return map[string]any{
+		"id":                  testPCIDeviceID,
+		"host_id":             testPCIHostID,
+		"host_name":           "gpu-host-1",
+		"zone_id":             testPCIZoneID,
+		"pci_address":         "0000:01:00.0",
+		"vendor_id":           "10de",
+		"device_id":           "2684",
+		"pci_class":           "030000",
+		"device_type":         "gpu",
+		"vendor_name":         "NVIDIA",
+		"device_name":         "GeForce RTX 4090",
+		"iommu_group":         float64(12),
+		"driver":              "vfio-pci",
+		"vfio_bound":          true,
+		"passthrough_enabled": false,
+		"present":             true,
+		"in_use":              false,
+		"attached_vm_id":      "",
+		"attached_project_id": "",
+		"last_seen_at":        "2026-12-31T00:00:00Z",
+		"created_at":          "2026-12-31T00:00:00Z",
+		"updated_at":          "2026-12-31T00:00:00Z",
+	}
+}
+
 type mockAPI struct {
 	mu               sync.Mutex
 	nextID           int
@@ -28,6 +61,7 @@ type mockAPI struct {
 	networks         map[string]map[string]any
 	vms              map[string]map[string]any
 	vmNICs           map[string]map[string]map[string]any
+	pciDevices       map[string]map[string]any
 	volumes          map[string]map[string]any
 	securityGroups   map[string]map[string]any
 	securityRules    map[string]map[string]any
@@ -55,17 +89,20 @@ type mockAPI struct {
 
 func newMockAPI() *mockAPI {
 	return &mockAPI{
-		accounts:         map[string]map[string]any{},
-		projects:         map[string]map[string]any{},
-		zones:            map[string]map[string]any{},
-		storagePools:     map[string]map[string]any{},
-		templates:        map[string]map[string]any{},
-		vmOfferings:      map[string]map[string]any{},
-		sshKeys:          map[string]map[string]any{},
-		vpcs:             map[string]map[string]any{},
-		networks:         map[string]map[string]any{},
-		vms:              map[string]map[string]any{},
-		vmNICs:           map[string]map[string]map[string]any{},
+		accounts:     map[string]map[string]any{},
+		projects:     map[string]map[string]any{},
+		zones:        map[string]map[string]any{},
+		storagePools: map[string]map[string]any{},
+		templates:    map[string]map[string]any{},
+		vmOfferings:  map[string]map[string]any{},
+		sshKeys:      map[string]map[string]any{},
+		vpcs:         map[string]map[string]any{},
+		networks:     map[string]map[string]any{},
+		vms:          map[string]map[string]any{},
+		vmNICs:       map[string]map[string]map[string]any{},
+		pciDevices: map[string]map[string]any{
+			testPCIDeviceID: mockPCIDevice(),
+		},
 		volumes:          map[string]map[string]any{},
 		securityGroups:   map[string]map[string]any{},
 		securityRules:    map[string]map[string]any{},
@@ -348,6 +385,52 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		items := listValues(m.storagePools)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"storage_pools": items})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/zones/") && strings.Contains(path, "/hosts/") && strings.HasSuffix(path, "/pci-devices"):
+		parts := strings.Split(path, "/")
+		zoneID, hostID := parts[4], parts[6]
+		deviceType := r.URL.Query().Get("device_type")
+		m.mu.Lock()
+		items := []map[string]any{}
+		for _, dev := range listValues(m.pciDevices) {
+			if toString(dev["zone_id"]) != zoneID || toString(dev["host_id"]) != hostID {
+				continue
+			}
+			if deviceType != "" && toString(dev["device_type"]) != deviceType {
+				continue
+			}
+			items = append(items, dev)
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"pci_devices": items})
+	case r.Method == http.MethodPatch && strings.HasPrefix(path, "/api/v1/zones/") && strings.Contains(path, "/hosts/") && strings.Contains(path, "/pci-devices/"):
+		parts := strings.Split(path, "/")
+		zoneID, hostID, deviceID := parts[4], parts[6], parts[8]
+		body, ok := decodeBody(w, r, "passthrough_enabled")
+		if !ok {
+			return
+		}
+		enabled, ok := body["passthrough_enabled"].(bool)
+		if !ok {
+			writeProblem(w, http.StatusBadRequest, "passthrough_enabled boolean is required")
+			return
+		}
+		m.mu.Lock()
+		dev := m.pciDevices[deviceID]
+		if dev == nil || toString(dev["zone_id"]) != zoneID || toString(dev["host_id"]) != hostID {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "PCI device not found")
+			return
+		}
+		if !enabled {
+			if inUse, _ := dev["in_use"].(bool); inUse {
+				m.mu.Unlock()
+				writeProblem(w, http.StatusConflict, "detach the PCI device from its VM before disabling passthrough")
+				return
+			}
+		}
+		dev["passthrough_enabled"] = enabled
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"pci_device": dev})
 	case r.Method == http.MethodPost && path == "/api/v1/templates":
 		body, ok := decodeBody(w, r, "name", "image_ref", "os_type", "format", "architecture", "minimum_cpus", "minimum_memory_bytes", "source_url")
 		if !ok {
@@ -611,6 +694,102 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(m.networks, id)
 		m.mu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"network": map[string]any{"id": id, "state": "deleting"}})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/pci-devices"):
+		parts := strings.Split(path, "/")
+		projectID := parts[4]
+		q := r.URL.Query()
+		zoneID, hostID, deviceType := q.Get("zone_id"), q.Get("host_id"), q.Get("device_type")
+		availableOnly := q.Get("available_only") == "true" || q.Get("available_only") == "1"
+		m.mu.Lock()
+		items := []map[string]any{}
+		for _, dev := range listValues(m.pciDevices) {
+			enabled, _ := dev["passthrough_enabled"].(bool)
+			if !enabled {
+				continue
+			}
+			if zoneID != "" && toString(dev["zone_id"]) != zoneID {
+				continue
+			}
+			if hostID != "" && toString(dev["host_id"]) != hostID {
+				continue
+			}
+			if deviceType != "" && toString(dev["device_type"]) != deviceType {
+				continue
+			}
+			if availableOnly {
+				if inUse, _ := dev["in_use"].(bool); inUse {
+					continue
+				}
+			}
+			if attachedProject := toString(dev["attached_project_id"]); attachedProject != "" && attachedProject != projectID {
+				continue
+			}
+			items = append(items, dev)
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"pci_devices": items})
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/pci-devices"):
+		parts := strings.Split(path, "/")
+		projectID, vmID := parts[4], parts[6]
+		m.mu.Lock()
+		items := []map[string]any{}
+		for _, dev := range listValues(m.pciDevices) {
+			if toString(dev["attached_vm_id"]) == vmID && toString(dev["attached_project_id"]) == projectID {
+				items = append(items, dev)
+			}
+		}
+		m.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"pci_devices": items})
+	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.HasSuffix(path, "/pci-devices"):
+		parts := strings.Split(path, "/")
+		projectID, vmID := parts[4], parts[6]
+		body, ok := decodeBody(w, r, "pci_device_id")
+		if !ok {
+			return
+		}
+		deviceID := toString(body["pci_device_id"])
+		m.mu.Lock()
+		dev := m.pciDevices[deviceID]
+		if dev == nil {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "PCI device not found")
+			return
+		}
+		if enabled, _ := dev["passthrough_enabled"].(bool); !enabled {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusConflict, "PCI device passthrough is not enabled")
+			return
+		}
+		if inUse, _ := dev["in_use"].(bool); inUse {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusConflict, "PCI device is already attached")
+			return
+		}
+		if hostID := toString(m.vms[vmID]["host_id"]); hostID != "" && toString(dev["host_id"]) != hostID {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusConflict, "PCI device must be on the same host as the VM")
+			return
+		}
+		dev["in_use"] = true
+		dev["attached_vm_id"] = vmID
+		dev["attached_project_id"] = projectID
+		m.mu.Unlock()
+		writeJSON(w, http.StatusCreated, map[string]any{"pci_device": dev})
+	case r.Method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/projects/") && strings.Contains(path, "/vms/") && strings.Contains(path, "/pci-devices/"):
+		parts := strings.Split(path, "/")
+		projectID, vmID, deviceID := parts[4], parts[6], parts[8]
+		m.mu.Lock()
+		dev := m.pciDevices[deviceID]
+		if dev == nil || toString(dev["attached_vm_id"]) != vmID || toString(dev["attached_project_id"]) != projectID {
+			m.mu.Unlock()
+			writeProblem(w, http.StatusNotFound, "PCI device attachment not found")
+			return
+		}
+		dev["in_use"] = false
+		dev["attached_vm_id"] = ""
+		dev["attached_project_id"] = ""
+		m.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/vms") && len(strings.Split(path, "/")) == 6:
 		if r.Header.Get("Idempotency-Key") == "" {
 			writeProblem(w, http.StatusBadRequest, "missing Idempotency-Key")
@@ -2337,6 +2516,31 @@ resource "latticeve_vm_nic" "test" {
   network_id = latticeve_network.test.id
 }
 
+resource "latticeve_host_pci_device" "test" {
+  zone_id             = "11111111-1111-4111-8111-111111111111"
+  host_id             = "22222222-2222-4222-8222-222222222222"
+  device_id           = "55555555-5555-4555-8555-555555555555"
+  passthrough_enabled = true
+}
+
+resource "latticeve_vm_pci_device" "test" {
+  project_id    = latticeve_project.test.id
+  vm_id         = latticeve_vm.test.id
+  pci_device_id = latticeve_host_pci_device.test.device_id
+}
+
+data "latticeve_host_pci_devices" "all" {
+  zone_id             = "11111111-1111-4111-8111-111111111111"
+  host_id             = "22222222-2222-4222-8222-222222222222"
+  passthrough_enabled = true
+  depends_on          = [latticeve_host_pci_device.test]
+}
+
+data "latticeve_pci_devices" "all" {
+  project_id = latticeve_project.test.id
+  depends_on = [latticeve_vm_pci_device.test]
+}
+
 data "latticeve_secondary_storage" "current" {}
 
 resource "latticeve_vpc_route" "test" {
@@ -2629,6 +2833,22 @@ output "secondary_storage_state" {
   value = data.latticeve_secondary_storage.current.state
 }
 
+output "host_pci_passthrough" {
+  value = latticeve_host_pci_device.test.passthrough_enabled
+}
+
+output "vm_pci_address" {
+  value = latticeve_vm_pci_device.test.pci_address
+}
+
+output "data_host_pci_devices_count" {
+  value = length(data.latticeve_host_pci_devices.all.items)
+}
+
+output "data_pci_devices_count" {
+  value = length(data.latticeve_pci_devices.all.items)
+}
+
 output "iso_attached_vm_id" {
   value = latticeve_iso.test.attached_vm_id
 }
@@ -2792,6 +3012,10 @@ output "data_oidc_providers_count" {
 	expectOutput("vm_tpm_enabled", true)
 	expectOutput("vm_nic_mac", "02:00:00:00:00:02")
 	expectOutput("secondary_storage_state", "ready")
+	expectOutput("host_pci_passthrough", true)
+	expectOutput("vm_pci_address", "0000:01:00.0")
+	expectOutput("data_host_pci_devices_count", 1)
+	expectOutput("data_pci_devices_count", 1)
 	if outputs["iso_attached_vm_id"].Value != outputs["vm_id"].Value {
 		t.Errorf("iso attachment = %v, want vm id %v", outputs["iso_attached_vm_id"].Value, outputs["vm_id"].Value)
 	}
@@ -2846,6 +3070,14 @@ output "data_oidc_providers_count" {
 	defer api.mu.Unlock()
 	if len(api.routes) != 0 || len(api.peerings) != 0 || len(api.k3sClusters) != 0 || len(api.instanceGroups) != 0 || len(api.affinityGroups) != 0 || len(api.autoscaleGroups) != 0 || len(api.isos) != 0 || len(api.floatingIPs) != 0 || len(api.loadBalancers) != 0 || len(api.portForwardings) != 0 || len(api.vpnTunnels) != 0 || len(api.bgpPeers) != 0 || len(api.apiKeys) != 0 || len(api.oidcProviders) != 0 || len(api.projectMembers) != 0 || len(api.accountMembers) != 0 || len(api.vmNICs) != 0 {
 		t.Errorf("deletable additional resources should be removed from mock API")
+	}
+	for _, dev := range api.pciDevices {
+		if enabled, _ := dev["passthrough_enabled"].(bool); enabled {
+			t.Errorf("host PCI device passthrough should be disabled after destroy")
+		}
+		if inUse, _ := dev["in_use"].(bool); inUse {
+			t.Errorf("VM PCI device should be detached after destroy")
+		}
 	}
 }
 
