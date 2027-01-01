@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/hashicorp/go-cty/cty"
@@ -50,6 +51,7 @@ type attrSpec struct {
 	maxItems           int
 	elemFields         []attrSpec
 	validate           schema.SchemaValidateFunc
+	stateFunc          schema.SchemaStateFunc
 }
 
 func field(kind fieldKind, name string) attrSpec {
@@ -101,9 +103,40 @@ func (a attrSpec) validateWith(fn schema.SchemaValidateFunc) attrSpec {
 func (a attrSpec) inputOnly() attrSpec      { a.noSet = true; return a }
 func (a attrSpec) clearIfMissing() attrSpec { a.clearIfMissingFlag = true; return a }
 func (a attrSpec) normalizeLower() attrSpec { a.lowerFlag = true; return a }
-func (a attrSpec) notSent() attrSpec        { a.noSend = true; return a }
-func (a attrSpec) skipCreate() attrSpec     { a.noCreate = true; return a }
-func (a attrSpec) skipUpdate() attrSpec     { a.noUpdate = true; return a }
+func (a attrSpec) normalizeWith(fn func(string) string) attrSpec {
+	a.stateFunc = func(v any) string {
+		return fn(toString(v))
+	}
+	return a
+}
+
+// normalizeTrimSpace mirrors the backend's strings.TrimSpace canonicalization.
+func normalizeTrimSpace(value string) string { return strings.TrimSpace(value) }
+
+// normalizeTrimLower mirrors the backend's strings.ToLower(strings.TrimSpace(...)).
+func normalizeTrimLower(value string) string { return strings.ToLower(strings.TrimSpace(value)) }
+
+// normalizeS3Endpoint mirrors validateS3Endpoint's canonical form.
+func normalizeS3Endpoint(value string) string {
+	return strings.TrimRight(strings.TrimSpace(value), "/")
+}
+
+// normalizeS3Prefix mirrors validateBackupTargetFields's S3 prefix canonical form.
+func normalizeS3Prefix(value string) string {
+	return strings.Trim(strings.TrimSpace(value), "/")
+}
+
+// normalizeCleanAbsPath mirrors validateCleanAbsPath's canonical form.
+func normalizeCleanAbsPath(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	return path.Clean(value)
+}
+func (a attrSpec) notSent() attrSpec    { a.noSend = true; return a }
+func (a attrSpec) skipCreate() attrSpec { a.noCreate = true; return a }
+func (a attrSpec) skipUpdate() attrSpec { a.noUpdate = true; return a }
 
 func (a attrSpec) jsonField() string {
 	if a.json != "" {
@@ -156,7 +189,9 @@ func buildSchema(attrs []attrSpec) map[string]*schema.Schema {
 		if a.validate != nil {
 			s.ValidateFunc = a.validate
 		}
-		if a.lowerFlag {
+		if a.stateFunc != nil {
+			s.StateFunc = a.stateFunc
+		} else if a.lowerFlag {
 			s.StateFunc = func(v any) string {
 				str, _ := v.(string)
 				return strings.ToLower(strings.TrimSpace(str))
@@ -401,7 +436,10 @@ func isEmptyOptionalValue(value any) bool {
 }
 
 func rawConfigAttr(d *schema.ResourceData, name string) (cty.Value, bool) {
-	raw := d.GetRawConfig()
+	return rawConfigValueAttr(d.GetRawConfig(), name)
+}
+
+func rawConfigValueAttr(raw cty.Value, name string) (cty.Value, bool) {
 	if raw.IsNull() || !raw.IsKnown() || !raw.Type().IsObjectType() || !raw.Type().HasAttribute(name) {
 		return cty.NilVal, false
 	}
@@ -410,6 +448,66 @@ func rawConfigAttr(d *schema.ResourceData, name string) (cty.Value, bool) {
 		return cty.NilVal, false
 	}
 	return value, true
+}
+
+// rawConfigAttrSet reports whether name is explicitly present in the raw
+// configuration. The second result is false when raw configuration is not
+// available (for example with legacy test helpers).
+func rawConfigAttrSet(raw cty.Value, name string) (set bool, available bool) {
+	if raw.IsNull() || !raw.IsKnown() || !raw.Type().IsObjectType() {
+		return false, false
+	}
+	if !raw.Type().HasAttribute(name) {
+		return false, true
+	}
+	value := raw.GetAttr(name)
+	if !value.IsKnown() || value.IsNull() {
+		return false, true
+	}
+	if value.Type() == cty.String {
+		return strings.TrimSpace(value.AsString()) != "", true
+	}
+	if value.CanIterateElements() {
+		return value.LengthInt() > 0, true
+	}
+	return true, true
+}
+
+// rawConfigGetter is implemented by both ResourceData and ResourceDiff.
+type rawConfigGetter interface {
+	Get(string) any
+	GetRawConfig() cty.Value
+}
+
+// attrExplicitlyConfigured reports whether an attribute is set in raw config.
+// When raw config is unavailable (legacy tests), it falls back to inspecting
+// the ResourceData value.
+func attrExplicitlyConfigured(d rawConfigGetter, name string) bool {
+	if set, available := rawConfigAttrSet(d.GetRawConfig(), name); available {
+		return set
+	}
+	switch value := d.Get(name).(type) {
+	case string:
+		return strings.TrimSpace(value) != ""
+	case bool:
+		return value
+	case int:
+		return value != 0
+	case int64:
+		return value != 0
+	case float64:
+		return value != 0
+	case []any:
+		return len(value) > 0
+	case []string:
+		return len(value) > 0
+	case map[string]any:
+		return len(value) > 0
+	case *schema.Set:
+		return value != nil && value.Len() > 0
+	default:
+		return false
+	}
 }
 
 func rawConfigString(d *schema.ResourceData, name string) (string, bool) {
@@ -565,9 +663,20 @@ func buildPayload(d *schema.ResourceData, attrs []attrSpec) (map[string]any, err
 		} else if a.kind == kindSetString {
 			raw = toSlice(raw)
 		}
+		raw = applySchemaStateFunc(schemaMap[a.tf], raw)
 		out[a.jsonField()] = raw
 	}
 	return out, nil
+}
+
+func applySchemaStateFunc(s *schema.Schema, raw any) any {
+	if s == nil || s.StateFunc == nil {
+		return raw
+	}
+	if value, ok := raw.(string); ok {
+		return s.StateFunc(value)
+	}
+	return raw
 }
 
 func buildUpdatePayload(d *schema.ResourceData, cfg resourceConfig) (map[string]any, error) {
@@ -610,6 +719,7 @@ func buildUpdatePayload(d *schema.ResourceData, cfg resourceConfig) (map[string]
 		} else if a.kind == kindSetString {
 			raw = toSlice(raw)
 		}
+		raw = applySchemaStateFunc(schemaMap[a.tf], raw)
 		out[a.jsonField()] = raw
 	}
 	return out, nil

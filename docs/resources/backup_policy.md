@@ -25,7 +25,7 @@ Manages a LatticeVE scheduled off-cluster backup policy for a VM, data volume, o
 
 ### Optional
 
-- `backup_target_id` (String) Off-cluster backup target UUID. Omit to use the default enabled target.
+- `backup_target_id` (String) Off-cluster backup target UUID. Omit on create to use the default enabled target; removing an explicit value on update switches back to the current default enabled target.
 - `enabled` (Boolean) Whether the backup policy is enabled.
 - `quiesce` (Boolean) Freeze guest filesystems on KVM while backing up VM disks.
 - `retention_count` (Number) Maximum number of policy-created backups to retain (1-100).
@@ -38,4 +38,5 @@ Manages a LatticeVE scheduled off-cluster backup policy for a VM, data volume, o
 - `last_error` (String) Last policy execution error, if any.
 - `last_run_at` (String) Timestamp of the last scheduled run.
 - `next_run_at` (String) Timestamp of the next scheduled run.
+- `resolved_backup_target_id` (String) Effective off-cluster backup target UUID resolved by the controller.
 - `updated_at` (String) Update timestamp.

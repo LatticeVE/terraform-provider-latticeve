@@ -19,8 +19,8 @@ func resourceVM() *schema.Resource {
 		field(kindString, "iso_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().desc("Boot ISO UUID stored in Secondary Storage for KVM OS installation. Mutually exclusive with template_id, source_vm_id, and source_snapshot_id."),
 		field(kindString, "source_vm_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().validateWith(validateUUIDString).desc("Source VM UUID to clone directly from (stopped VMs or running KVM VMs). Mutually exclusive with template_id, iso_id, and source_snapshot_id."),
 		field(kindString, "source_snapshot_id").optional().forceNew().exactlyOneOf("template_id", "iso_id", "source_vm_id", "source_snapshot_id").inputOnly().validateWith(validateUUIDString).desc("Ready VM snapshot UUID to clone into this VM. Mutually exclusive with template_id, iso_id, and source_vm_id."),
-		field(kindBool, "include_volumes").optional().forceNew().inputOnly().desc("When cloning from source_vm_id, also clone attached data volumes."),
-		field(kindBool, "quiesce").optional().forceNew().inputOnly().desc("When cloning a running KVM VM from source_vm_id, freeze guest filesystems before copying disks."),
+		field(kindBool, "include_volumes").optional().forceNew().inputOnly().skipCreate().notSent().desc("When cloning from source_vm_id, also clone attached data volumes. Not supported with source_snapshot_id."),
+		field(kindBool, "quiesce").optional().forceNew().inputOnly().skipCreate().notSent().desc("When cloning a running KVM VM from source_vm_id, freeze guest filesystems before copying disks. Not supported with source_snapshot_id."),
 		field(kindString, "mounted_iso_id").computed().jsonName("iso_id").desc("Currently mounted CD-ROM ISO UUID, if any. This reflects runtime attachment/detachment and does not trigger replacement."),
 		field(kindString, "offering_id").optional().computed().desc("Instance type UUID. Required when launching from template_id or iso_id; optional when cloning from source_vm_id or source_snapshot_id. Updating this value resizes a stopped non-K3s VM in place while preserving root_disk_bytes."),
 		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Optional KVM guest firmware mode: bios, uefi, or uefi_secure (defaults to template/ISO setting)."),
@@ -57,13 +57,16 @@ func resourceVM() *schema.Resource {
 		field(kindString, "created_at").computed().desc("Creation timestamp."),
 	}
 	res := newResource(resourceConfig{
-		description:  "Manages a LatticeVE virtual machine. Provision from a ready template (`template_id`), a bootable ISO in Secondary Storage (`iso_id`), a direct VM clone (`source_vm_id`), or a ready VM snapshot (`source_snapshot_id`).",
+		description:  "Manages a LatticeVE virtual machine. Provision from a ready template (`template_id`), a bootable ISO in Secondary Storage (`iso_id`), a direct VM clone (`source_vm_id`), or a ready VM snapshot (`source_snapshot_id`). Clone requests copy the source VM's launch configuration; launch-only attributes (`root_disk_bytes`, `data_disk`, `storage_pool_id`, `cloud_init_user_data`, `additional_network_ids`, `pci_device_ids`, `firmware`, `tpm_enabled`) cannot be set with `source_vm_id` or `source_snapshot_id`.",
 		attrs:        attrs,
 		createExtras: map[string]string{"job_id": "job_id"},
 		createCustom: func(ctx context.Context, d *schema.ResourceData, client *Client) error {
 			sourceVMID := strings.TrimSpace(toString(d.Get("source_vm_id")))
 			sourceSnapID := strings.TrimSpace(toString(d.Get("source_snapshot_id")))
 			if sourceVMID != "" || sourceSnapID != "" {
+				if err := validateVMCloneOptions(d, sourceSnapID != ""); err != nil {
+					return err
+				}
 				payload := map[string]any{"name": toString(d.Get("name"))}
 				if v := strings.TrimSpace(toString(d.Get("offering_id"))); v != "" {
 					payload["offering_id"] = v
@@ -200,7 +203,43 @@ func resourceVM() *schema.Resource {
 		},
 		importFields: []string{"project_id"},
 	})
+	res.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta any) error {
+		if d.Id() != "" {
+			return nil
+		}
+		sourceVMID := strings.TrimSpace(toString(d.Get("source_vm_id")))
+		sourceSnapID := strings.TrimSpace(toString(d.Get("source_snapshot_id")))
+		sourceVMUnknown := !d.NewValueKnown("source_vm_id")
+		sourceSnapUnknown := !d.NewValueKnown("source_snapshot_id")
+		if sourceVMID == "" && sourceSnapID == "" && !sourceVMUnknown && !sourceSnapUnknown {
+			return nil
+		}
+		return validateVMCloneOptions(d, sourceSnapID != "" || sourceSnapUnknown)
+	}
 	return res
+}
+
+// validateVMCloneOptions ensures clone requests only use fields supported by
+// the controller's VM clone payloads. Launch-only attributes cannot be forwarded
+// through the clone endpoints and would otherwise be silently dropped.
+func validateVMCloneOptions(d rawConfigGetter, fromSnapshot bool) error {
+	for _, name := range []string{
+		"root_disk_bytes", "data_disk", "storage_pool_id", "cloud_init_user_data",
+		"additional_network_ids", "pci_device_ids", "firmware", "tpm_enabled",
+	} {
+		if attrExplicitlyConfigured(d, name) {
+			return fmt.Errorf("%s is not supported when cloning from source_vm_id or source_snapshot_id; configure it on the source VM instead", name)
+		}
+	}
+	if fromSnapshot {
+		if value, ok := d.Get("include_volumes").(bool); ok && value {
+			return fmt.Errorf("include_volumes is not supported when cloning from source_snapshot_id; snapshot clones always include attached data disks")
+		}
+		if value, ok := d.Get("quiesce").(bool); ok && value {
+			return fmt.Errorf("quiesce is not supported when cloning from source_snapshot_id")
+		}
+	}
+	return nil
 }
 
 func resourceNetwork() *schema.Resource {

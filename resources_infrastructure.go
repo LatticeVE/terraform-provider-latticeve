@@ -376,10 +376,10 @@ func resourceTemplate() *schema.Resource {
 		field(kindString, "name").required().forceNew().desc("Template name."),
 		field(kindString, "image_ref").optional().computed().forceNew().validateWith(validateText(2048, true)).desc("Image reference (required for image_file or source_url)."),
 		field(kindString, "os_type").optional().computed().forceNew().validateWith(validateText(128, true)).desc("Operating system type (required for image_file or source_url; defaults to linux for VM/snapshot exports)."),
-		field(kindString, "format").optional().forceNew().defaultVal("raw").validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4."),
-		field(kindString, "architecture").optional().forceNew().defaultVal("amd64").validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64."),
-		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Default KVM guest firmware mode: bios, uefi, or uefi_secure."),
-		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Enable emulated vTPM 2.0 by default for KVM VMs launched from this template."),
+		field(kindString, "format").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"raw", "firecracker_ext4"}, false)).desc("Template format: raw or firecracker_ext4. Defaults to raw for imports and is derived from the source VM or snapshot for exports."),
+		field(kindString, "architecture").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"amd64", "arm64"}, false)).desc("CPU architecture: amd64 or arm64. Defaults to amd64 for imports and the host architecture for VM/snapshot exports."),
+		field(kindString, "firmware").optional().computed().forceNew().validateWith(validation.StringInSlice([]string{"bios", "uefi", "uefi_secure"}, false)).desc("Default KVM guest firmware mode: bios, uefi, or uefi_secure. Derived from the source VM for VM/snapshot exports."),
+		field(kindBool, "tpm_enabled").optional().computed().forceNew().desc("Enable emulated vTPM 2.0 by default for KVM VMs launched from this template. Derived from the source VM for VM/snapshot exports."),
 		field(kindInt, "minimum_cpus").optional().computed().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum vCPUs (required for image_file or source_url)."),
 		field(kindInt, "minimum_memory_bytes").optional().computed().forceNew().validateWith(validation.IntAtLeast(1)).desc("Minimum memory in bytes (required for image_file or source_url)."),
 		field(kindString, "image_file").optional().forceNew().notSent().inputOnly().desc("Optional local image file to upload during creation. Must be a regular non-empty file inside the provider working directory, up to 32 GiB; streams directly to the controller."),
@@ -422,6 +422,11 @@ func resourceTemplate() *schema.Resource {
 			if sourceVMID != "" || sourceSnapID != "" {
 				if projectID == "" {
 					return fmt.Errorf("project_id is required when exporting a template from source_vm_id or source_snapshot_id")
+				}
+				for _, name := range []string{"format", "firmware", "tpm_enabled"} {
+					if attrExplicitlyConfigured(d, name) {
+						return fmt.Errorf("%s is derived from the source VM or snapshot for template exports and cannot be set explicitly", name)
+					}
 				}
 				payload := map[string]any{
 					"name": toString(d.Get("name")),
@@ -574,6 +579,11 @@ func resourceTemplate() *schema.Resource {
 			if strings.TrimSpace(toString(d.Get("source_vm_id"))) != "" || strings.TrimSpace(toString(d.Get("source_snapshot_id"))) != "" {
 				if d.NewValueKnown("project_id") && strings.TrimSpace(toString(d.Get("project_id"))) == "" {
 					return fmt.Errorf("project_id is required when exporting a template from source_vm_id or source_snapshot_id")
+				}
+				for _, name := range []string{"format", "firmware", "tpm_enabled"} {
+					if attrExplicitlyConfigured(d, name) {
+						return fmt.Errorf("%s is derived from the source VM or snapshot for template exports and cannot be set explicitly", name)
+					}
 				}
 			}
 		}

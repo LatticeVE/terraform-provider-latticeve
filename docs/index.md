@@ -12,7 +12,7 @@ The LatticeVE provider manages infrastructure and tenancy resources through the 
 
 | Provider version | Supported LatticeVE controller | Notes |
 | --- | --- | --- |
-| `main` / `0.7.x` | `0.7.x` | Adds off-cluster backup targets (`latticeve_backup_target`, `latticeve_backup_targets`), scheduled backup policies and backup listings (`latticeve_backup_policy`, `latticeve_backup_policies`, `latticeve_backups`), direct VM clone (`latticeve_vm.source_vm_id` / `source_snapshot_id`), and template export from VMs or snapshots (`latticeve_template.source_vm_id` / `source_snapshot_id`). |
+| `0.7.x` | `0.7.x` | Adds off-cluster backup targets (`latticeve_backup_target`, `latticeve_backup_targets`), scheduled backup policies and backup listings (`latticeve_backup_policy`, `latticeve_backup_policies`, `latticeve_backups`), direct VM clone (`latticeve_vm.source_vm_id` / `source_snapshot_id`), and template export from VMs or snapshots (`latticeve_template.source_vm_id` / `source_snapshot_id`). |
 | `0.6.x` | `0.6.x` | Full support for VM resize, `latticeve_vm_nic`, UEFI/Secure Boot/vTPM, ISOs, data disks, deleting unused global instance types, native OVN internal VPC DNS (`latticeve_vpc_dns_record`), KVM GPU/PCIe VFIO passthrough (`latticeve_host_pci_device`, `latticeve_vm_pci_device`, `latticeve_vm.pci_device_ids`), K3s auto-heal (`auto_heal_enabled`, `last_healed_at`), and multiple K3s worker node pools (`latticeve_k3s_node_pool`, `latticeve_k3s_node_pools`). Core endpoints remain compatible with `0.2.x` where available. |
 | `0.2.x` | `0.2.x` | Matches the `0.2.x` controller API surface. |
 | `0.1.0` | `0.1.x` | Initial provider release. |
@@ -49,7 +49,7 @@ provider "latticeve" {
 ## Security & State Notes
 
 - Non-loopback `http://` endpoints are rejected by default. The provider rejects endpoints with userinfo, query strings, or fragments, and does not follow HTTP redirects, so bearer credentials are not forwarded or downgraded.
-- Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
+- Write-only attributes (`latticeve_storage_pool.backend_config.ceph_secret`, `latticeve_backup_target.s3_secret_access_key`, `latticeve_backup_target.s3_ca_cert_pem`, `latticeve_smtp_settings.password`, `latticeve_oidc_provider.client_secret`, and `latticeve_alert_webhook.secret`) require Terraform or OpenTofu 1.11+ and are not stored in plan or state.
 - Computed one-time secrets (`latticeve_ssh_key.private_key_pem`, `latticeve_api_key.secret`, `latticeve_host.enrollment_token`, `latticeve_k3s_cluster.join_token`) and ForceNew sensitive inputs (`latticeve_vm.cloud_init_user_data`, `latticeve_vpn_tunnel.pre_shared_key`, `latticeve_template.source_url`) are stored in Terraform state; use encrypted remote state and restrict access to it.
 
 ## Create-only Resources

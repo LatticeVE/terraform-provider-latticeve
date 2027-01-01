@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -17,6 +18,35 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 	var mu sync.Mutex
 	var target map[string]any
 	var storedSecret string
+	var storedCA string
+	var createBody map[string]any
+	var patchBodies []map[string]any
+
+	canonicalize := func(body map[string]any, obj map[string]any) {
+		if v, ok := body["name"].(string); ok {
+			obj["name"] = strings.TrimSpace(v)
+		}
+		if v, ok := body["description"].(string); ok {
+			obj["description"] = strings.TrimSpace(v)
+		}
+		if v, ok := body["s3_endpoint"].(string); ok {
+			obj["s3_endpoint"] = strings.TrimRight(strings.TrimSpace(v), "/")
+		}
+		if v, ok := body["s3_prefix"].(string); ok {
+			obj["s3_prefix"] = strings.Trim(strings.TrimSpace(v), "/")
+		}
+		if v, ok := body["s3_region"].(string); ok {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				obj["s3_region"] = trimmed
+			}
+		}
+		if _, ok := obj["s3_region"]; !ok && toString(obj["kind"]) == "s3" {
+			obj["s3_region"] = "us-east-1"
+		}
+		if v, ok := body["nfs_export_path"].(string); ok && strings.TrimSpace(v) != "" {
+			obj["nfs_export_path"] = "/" + strings.TrimPrefix(strings.TrimSpace(v), "/")
+		}
+	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -27,8 +57,12 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 				return
 			}
 			mu.Lock()
+			createBody = body
 			if s, ok := body["s3_secret_access_key"].(string); ok {
 				storedSecret = s
+			}
+			if ca, ok := body["s3_ca_cert_pem"].(string); ok {
+				storedCA = ca
 			}
 			target = map[string]any{
 				"id":                      targetID,
@@ -45,12 +79,13 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 				"has_secret_key":          storedSecret != "",
 				"s3_force_path_style":     true,
 				"s3_insecure_skip_verify": false,
-				"has_ca_cert":             false,
+				"has_ca_cert":             storedCA != "",
 				"nfs_server":              body["nfs_server"],
 				"nfs_export_path":         body["nfs_export_path"],
 				"created_at":              "2027-01-01T00:00:00Z",
 				"updated_at":              "2027-01-01T00:00:00Z",
 			}
+			canonicalize(body, target)
 			out := target
 			mu.Unlock()
 			writeJSON(w, http.StatusCreated, map[string]any{"backup_target": out})
@@ -78,16 +113,25 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 				return
 			}
 			mu.Lock()
+			patchBodies = append(patchBodies, body)
 			for k, v := range body {
-				if k == "s3_secret_access_key" {
+				switch k {
+				case "s3_secret_access_key":
 					if s, ok := v.(string); ok && s != "" {
 						storedSecret = s
 						target["has_secret_key"] = true
 					}
 					continue
+				case "s3_ca_cert_pem":
+					if s, ok := v.(string); ok {
+						storedCA = s
+					}
+					target["has_ca_cert"] = strings.TrimSpace(storedCA) != ""
+					continue
 				}
 				target[k] = v
 			}
+			canonicalize(body, target)
 			out := target
 			mu.Unlock()
 			writeJSON(w, http.StatusOK, map[string]any{"backup_target": out})
@@ -95,6 +139,7 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 			mu.Lock()
 			target = nil
 			storedSecret = ""
+			storedCA = ""
 			mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		default:
@@ -111,23 +156,36 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 
 	res := resourceBackupTarget()
 	d := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
-		"name":                 "minio-main",
+		"name":                 "  minio-main  ",
+		"description":          "  primary backup target  ",
 		"kind":                 "s3",
 		"is_default":           true,
-		"s3_endpoint":          "https://minio.lab.internal:9000",
+		"s3_endpoint":          "https://minio.lab.internal:9000///",
 		"s3_bucket":            "latticeve-backups",
-		"s3_prefix":            "lab",
+		"s3_prefix":            " /lab/ ",
 		"s3_access_key_id":     "minio",
 		"s3_secret_access_key": "top-secret",
+		"s3_ca_cert_pem":       "-----BEGIN CERTIFICATE-----\nTESTCA\n-----END CERTIFICATE-----\n",
 	})
 	if diags := res.CreateContext(ctx, d, client); diags.HasError() {
 		t.Fatalf("CreateContext: %v", diags)
 	}
-	if d.Id() != targetID || !d.Get("has_secret_key").(bool) || storedSecret != "top-secret" {
-		t.Fatalf("unexpected state id=%q has_secret_key=%v storedSecret=%q", d.Id(), d.Get("has_secret_key"), storedSecret)
+	if d.Id() != targetID || !d.Get("has_secret_key").(bool) || !d.Get("has_ca_cert").(bool) || storedSecret != "top-secret" {
+		t.Fatalf("unexpected state id=%q has_secret_key=%v has_ca_cert=%v storedSecret=%q", d.Id(), d.Get("has_secret_key"), d.Get("has_ca_cert"), storedSecret)
 	}
+	if d.Get("name").(string) != "minio-main" || d.Get("description").(string) != "primary backup target" ||
+		d.Get("s3_endpoint").(string) != "https://minio.lab.internal:9000" || d.Get("s3_prefix").(string) != "lab" {
+		t.Fatalf("unexpected canonical state name=%q description=%q endpoint=%q prefix=%q",
+			d.Get("name"), d.Get("description"), d.Get("s3_endpoint"), d.Get("s3_prefix"))
+	}
+	mu.Lock()
+	if createBody["s3_endpoint"] != "https://minio.lab.internal:9000" || createBody["s3_prefix"] != "lab" ||
+		createBody["name"] != "minio-main" || createBody["description"] != "primary backup target" {
+		t.Fatalf("create payload was not normalized: %#v", createBody)
+	}
+	mu.Unlock()
 
-	// Update name without secret -> preserves storedSecret.
+	// Update name without secret/CA cert -> both preserved and omitted from PATCH.
 	up := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
 		"name":             "minio-primary",
 		"kind":             "s3",
@@ -141,9 +199,42 @@ func TestBackupTargetResourceAndDataSource(t *testing.T) {
 	if diags := res.UpdateContext(ctx, up, client); diags.HasError() {
 		t.Fatalf("UpdateContext: %v", diags)
 	}
-	if up.Get("name").(string) != "minio-primary" || storedSecret != "top-secret" {
-		t.Fatalf("update name=%q storedSecret=%q", up.Get("name"), storedSecret)
+	if up.Get("name").(string) != "minio-primary" || storedSecret != "top-secret" || storedCA == "" {
+		t.Fatalf("update name=%q storedSecret=%q storedCA=%q", up.Get("name"), storedSecret, storedCA)
 	}
+	mu.Lock()
+	if len(patchBodies) != 1 {
+		t.Fatalf("expected 1 patch, got %d", len(patchBodies))
+	}
+	if _, ok := patchBodies[0]["s3_ca_cert_pem"]; ok {
+		t.Fatalf("omitted CA cert was sent on update: %#v", patchBodies[0])
+	}
+	if _, ok := patchBodies[0]["s3_secret_access_key"]; ok {
+		t.Fatalf("omitted secret was sent on update: %#v", patchBodies[0])
+	}
+	mu.Unlock()
+
+	// Explicit CA cert update is forwarded.
+	updatedCA := "-----BEGIN CERTIFICATE-----\nROTATEDCA\n-----END CERTIFICATE-----\n"
+	up2 := schema.TestResourceDataRaw(t, res.Schema, map[string]any{
+		"name":             "minio-primary",
+		"kind":             "s3",
+		"is_default":       true,
+		"s3_endpoint":      "https://minio.lab.internal:9000",
+		"s3_bucket":        "latticeve-backups",
+		"s3_prefix":        "lab",
+		"s3_access_key_id": "minio",
+		"s3_ca_cert_pem":   updatedCA,
+	})
+	up2.SetId(targetID)
+	if diags := res.UpdateContext(ctx, up2, client); diags.HasError() {
+		t.Fatalf("UpdateContext with CA cert: %v", diags)
+	}
+	mu.Lock()
+	if len(patchBodies) != 2 || patchBodies[1]["s3_ca_cert_pem"] != updatedCA {
+		t.Fatalf("CA cert update payload = %#v", patchBodies)
+	}
+	mu.Unlock()
 
 	ds := dataSourceBackupTargets()
 	dd := schema.TestResourceDataRaw(t, ds.Schema, map[string]any{
