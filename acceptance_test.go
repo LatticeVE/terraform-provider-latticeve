@@ -1233,7 +1233,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasPrefix(path, "/api/v1/projects/") && strings.HasSuffix(path, "/k3s-clusters"):
 		parts := strings.Split(path, "/")
 		projectID := parts[4]
-		body, ok := decodeBody(w, r, "name", "network_id", "storage_pool_id", "runtime", "architecture", "cni", "k3s_version", "template_id", "control_plane_offering_id", "worker_offering_id", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "ssh_authorized_keys", "ssh_key_ids")
+		body, ok := decodeBody(w, r, "name", "network_id", "storage_pool_id", "runtime", "architecture", "cni", "k3s_version", "template_id", "control_plane_offering_id", "worker_offering_id", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "auto_heal_enabled", "ssh_authorized_keys", "ssh_key_ids")
 		if !ok {
 			return
 		}
@@ -1246,11 +1246,11 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"runtime": "libvirt", "architecture": "amd64", "cni": "cilium", "control_plane_count": 1, "worker_count": 0,
 			"autoscale_enabled": false, "min_workers": 0, "max_workers": 5, "scale_up_cpu_percent": 80,
 			"scale_down_cpu_percent": 25, "cooldown_seconds": 300,
-			"auto_upgrade_enabled": false, "upgrade_channel": "stable", "api_endpoint": "https://k3s.example.invalid:6443",
+			"auto_upgrade_enabled": false, "upgrade_channel": "stable", "auto_heal_enabled": false, "api_endpoint": "https://k3s.example.invalid:6443",
 			"kubeconfig_ready": true, "state": "ready", "desired_generation": 1, "observed_generation": 1,
 			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 		}
-		for _, key := range []string{"storage_pool_id", "runtime", "cni", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel"} {
+		for _, key := range []string{"storage_pool_id", "runtime", "cni", "control_plane_count", "worker_count", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "auto_heal_enabled"} {
 			if value, ok := body[key]; ok {
 				obj[key] = value
 			}
@@ -1281,7 +1281,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.Contains(path, "/k3s-clusters/") && strings.HasSuffix(path, "/scale"):
 		parts := strings.Split(path, "/")
 		id := parts[6]
-		body, ok := decodeBody(w, r, "control_plane_count", "worker_count", "k3s_version", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel")
+		body, ok := decodeBody(w, r, "control_plane_count", "worker_count", "k3s_version", "autoscale_enabled", "min_workers", "max_workers", "scale_up_cpu_percent", "scale_down_cpu_percent", "cooldown_seconds", "auto_upgrade_enabled", "upgrade_channel", "auto_heal_enabled")
 		if !ok {
 			return
 		}

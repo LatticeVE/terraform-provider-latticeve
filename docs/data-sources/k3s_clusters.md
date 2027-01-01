@@ -41,6 +41,7 @@ Read-Only:
 
 - `api_endpoint` (String)
 - `architecture` (String)
+- `auto_heal_enabled` (Boolean)
 - `auto_upgrade_enabled` (Boolean)
 - `autoscale_enabled` (Boolean)
 - `cni` (String)
@@ -53,6 +54,7 @@ Read-Only:
 - `k3s_version` (String)
 - `kubeconfig_ready` (Boolean)
 - `last_error` (String)
+- `last_healed_at` (String)
 - `last_upgraded_at` (String)
 - `max_workers` (Number)
 - `min_workers` (Number)
