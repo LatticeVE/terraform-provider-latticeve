@@ -48,17 +48,44 @@ variable "name_prefix" {
   default = "tf-k3s"
 }
 
+variable "network_id" {
+  type        = string
+  default     = ""
+  description = "Optional existing project network UUID reachable from the controller (when empty, creates an isolated VPC and routed subnet)."
+}
+
+variable "external_provider_network_id" {
+  type        = string
+  default     = ""
+  description = "Optional external provider network UUID for VPC SNAT when creating a new VPC."
+}
+
+variable "cluster_autoscale_enabled" {
+  type        = bool
+  default     = true
+  description = "Enable cluster-level worker autoscaling."
+}
+
+variable "pool_autoscale_enabled" {
+  type        = bool
+  default     = true
+  description = "Enable compute node-pool autoscaling."
+}
+
 resource "latticeve_vpc" "k3s" {
-  project_id = var.project_id
-  zone_id    = var.zone_id
-  name       = "${var.name_prefix}-vpc"
-  cidr       = "10.227.0.0/16"
+  count                        = var.network_id == "" ? 1 : 0
+  project_id                   = var.project_id
+  zone_id                      = var.zone_id
+  name                         = "${var.name_prefix}-vpc"
+  cidr                         = "10.227.0.0/16"
+  external_provider_network_id = var.external_provider_network_id != "" ? var.external_provider_network_id : null
 }
 
 resource "latticeve_network" "k3s" {
+  count        = var.network_id == "" ? 1 : 0
   project_id   = var.project_id
   zone_id      = var.zone_id
-  vpc_id       = latticeve_vpc.k3s.id
+  vpc_id       = latticeve_vpc.k3s[0].id
   topology     = "routed"
   name         = "${var.name_prefix}-net"
   ipv4_cidr    = "10.227.1.0/24"
@@ -68,7 +95,7 @@ resource "latticeve_network" "k3s" {
 resource "latticeve_k3s_cluster" "main" {
   project_id                = var.project_id
   name                      = "${var.name_prefix}-cluster"
-  network_id                = latticeve_network.k3s.id
+  network_id                = var.network_id != "" ? var.network_id : latticeve_network.k3s[0].id
   k3s_version               = var.k3s_version
   template_id               = var.template_id
   control_plane_offering_id = var.offering_id
@@ -79,7 +106,7 @@ resource "latticeve_k3s_cluster" "main" {
   control_plane_count       = 1
   worker_count              = 1
 
-  autoscale_enabled      = true
+  autoscale_enabled      = var.cluster_autoscale_enabled
   min_workers            = 1
   max_workers            = 3
   scale_up_cpu_percent   = 80
@@ -99,7 +126,7 @@ resource "latticeve_k3s_node_pool" "compute" {
   storage_pool_id   = var.storage_pool_id
   architecture      = "amd64"
   desired_count     = 1
-  autoscale_enabled = true
+  autoscale_enabled = var.pool_autoscale_enabled
   min_nodes         = 0
   max_nodes         = 4
 
