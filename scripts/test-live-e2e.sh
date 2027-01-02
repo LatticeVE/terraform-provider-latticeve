@@ -148,6 +148,35 @@ group_description     = "HA placement replicas"
 autoscale_max_members = 4
 EOF
       ;;
+    05-k3s-multi-pool)
+      local k3s_tpl_json k3s_tpl_id k3s_ver k3s_net_id ext_prov_net_id k3s_offering_id
+      k3s_offering_id="$(api_get "/api/v1/instance-types" | jq -r '([.instance_types[] | select(.cpus >= 2 and .memory_bytes >= 2147483648)] | sort_by(.memory_bytes, .cpus, .root_disk_bytes))[0].id // empty')"
+      [ -n "$k3s_offering_id" ] || k3s_offering_id="$OFFERING_ID"
+      k3s_tpl_json="$(api_get "/api/v1/templates" | jq -r '[.templates[] | select(.state=="ready" and .format=="firecracker_ext4" and .architecture=="amd64" and (.k3s_version // "") != "")][0] // empty')"
+      k3s_tpl_id="$(echo "$k3s_tpl_json" | jq -r '.id // empty')"
+      k3s_ver="$(echo "$k3s_tpl_json" | jq -r '.k3s_version // empty')"
+      if [ -z "$k3s_tpl_id" ] || [ -z "$k3s_ver" ]; then
+        echo "error: no ready firecracker_ext4 amd64 K3s template with k3s_version found" >&2
+        exit 1
+      fi
+      k3s_net_id="$(api_get "/api/v1/projects/${PROJECT_ID}/networks" | jq -r '[.networks[] | select(.state=="ready" and .topology=="l2" and (.provider_network_id // "") != "")][0].id // empty')"
+      ext_prov_net_id=""
+      if [ -z "$k3s_net_id" ]; then
+        ext_prov_net_id="$(api_get "/api/v1/zones/${ZONE_ID}/provider-networks" | jq -r '[.provider_networks[] | select(.state=="enabled")][0].id // empty')"
+      fi
+      cat >> "$target_file" <<EOF
+offering_id                  = "${k3s_offering_id}"
+worker_offering_id           = "${k3s_offering_id}"
+template_id                  = "${k3s_tpl_id}"
+k3s_version                  = "${k3s_ver}"
+storage_pool_id              = "${STORAGE_POOL_ID}"
+runtime                      = "firecracker"
+network_id                   = "${k3s_net_id}"
+external_provider_network_id = "${ext_prov_net_id}"
+cluster_autoscale_enabled    = false
+pool_autoscale_enabled       = false
+EOF
+      ;;
     02-compute-day2)
       cat >> "$target_file" <<EOF
 offering_id     = "${OFFERING_ID}"
@@ -215,6 +244,77 @@ EOF
   esac
 }
 
+verify_scenario_live() {
+  local workdir="$1"
+  local scen="$2"
+  if [ "$scen" != "05-k3s-multi-pool" ]; then
+    return 0
+  fi
+  local cluster_id
+  cluster_id="$(cd "$workdir" && "$TF_BIN" output -raw cluster_id)"
+  echo "==> [${scen}] Waiting for cluster ${cluster_id} and compute node pool to become ready"
+  local deadline=$(( $(date +%s) + 480 ))
+  local cl_json state kc_ready total_nodes ready_nodes
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    cl_json="$(api_get "/api/v1/projects/${PROJECT_ID}/k3s-clusters/${cluster_id}")"
+    state="$(echo "$cl_json" | jq -r '.cluster.state // ""')"
+    kc_ready="$(echo "$cl_json" | jq -r '.cluster.kubeconfig_ready // false')"
+    total_nodes="$(echo "$cl_json" | jq -r '[.nodes[] | select(.state != "deleted")] | length')"
+    ready_nodes="$(echo "$cl_json" | jq -r '[.nodes[] | select(.state == "ready" and .health_state == "ready")] | length')"
+    echo "    state=${state} kubeconfig_ready=${kc_ready} nodes=${ready_nodes}/${total_nodes}"
+    if [ "$state" = "ready" ] && [ "$kc_ready" = "true" ] && [ "$total_nodes" -eq 3 ] && [ "$ready_nodes" -eq 3 ]; then
+      break
+    fi
+    if [ "$state" = "error" ]; then
+      echo "error: cluster entered error state: $(echo "$cl_json" | jq -c '.cluster.last_error')" >&2
+      return 1
+    fi
+    sleep 10
+  done
+  if [ "$state" != "ready" ] || [ "$kc_ready" != "true" ] || [ "$ready_nodes" -ne 3 ]; then
+    echo "error: cluster ${cluster_id} did not reach 3/3 ready within timeout" >&2
+    return 1
+  fi
+  echo "==> [${scen}] Verifying live Kubernetes nodes, label workload=batch, and taint dedicated=batch:NoSchedule"
+  local live_deadline=$(( $(date +%s) + 90 ))
+  local ln_json live_ready
+  while [ "$(date +%s)" -lt "$live_deadline" ]; do
+    ln_json="$(api_get "/api/v1/projects/${PROJECT_ID}/k3s-clusters/${cluster_id}/live-nodes?refresh=true")"
+    live_ready="$(echo "$ln_json" | jq -r '[.nodes[] | select(.ready == true)] | length')"
+    if [ "$live_ready" -eq 3 ]; then
+      echo "    live_nodes=${live_ready}/3 ready"
+      break
+    fi
+    sleep 5
+  done
+  if [ "$live_ready" -ne 3 ]; then
+    echo "error: live nodes did not reach 3/3 ready (live_ready=${live_ready})" >&2
+    echo "$ln_json" | jq -c '[.nodes[] | {name, ready, unschedulable}]' >&2
+    return 1
+  fi
+  if command -v kubectl >/dev/null 2>&1; then
+    local kc_file="${workdir}/kubeconfig"
+    api_get "/api/v1/projects/${PROJECT_ID}/k3s-clusters/${cluster_id}/kubeconfig" > "$kc_file"
+    chmod 600 "$kc_file"
+    local k_json k_ready has_pool_node
+    k_json="$(kubectl --kubeconfig "$kc_file" get nodes -o json)" || { rm -f "$kc_file"; return 1; }
+    rm -f "$kc_file"
+    k_ready="$(echo "$k_json" | jq -r '[.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))] | length')"
+    has_pool_node="$(echo "$k_json" | jq -r '[.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") and (.metadata.labels["workload"] == "batch") and (.metadata.labels["latticeve.io/node-pool"] == "compute") and any(.spec.taints[]?; .key == "dedicated" and .value == "batch" and .effect == "NoSchedule"))] | length')"
+    if [ "$k_ready" -ne 3 ] || [ "$has_pool_node" -lt 1 ]; then
+      echo "error: kubectl node check failed (ready=${k_ready}/3, has_pool_node=${has_pool_node})" >&2
+      echo "$k_json" | jq -c '[.items[] | {name: .metadata.name, labels: .metadata.labels, taints: .spec.taints}]' >&2
+      return 1
+    fi
+    echo "    kubectl verified ${k_ready}/3 Ready and compute pool label/taint (${has_pool_node} node)"
+  else
+    echo "    warning: kubectl not found; skipped label/taint verification" >&2
+  fi
+  echo "==> [${scen}] Refreshing async computed outputs into state"
+  (cd "$workdir" && "$TF_BIN" apply -refresh-only -auto-approve -no-color)
+  return 0
+}
+
 run_scenario() {
   local scen="$1"
   local src="${REPO_ROOT}/examples/scenarios/${scen}"
@@ -233,6 +333,8 @@ run_scenario() {
 
   echo "==> [${scen}] Phase 1: apply"
   (cd "$workdir" && "$TF_BIN" apply -auto-approve -no-color)
+
+  verify_scenario_live "$workdir" "$scen"
 
   echo "==> [${scen}] Drift check 1"
   (cd "$workdir" && "$TF_BIN" plan -detailed-exitcode -no-color)
