@@ -85,6 +85,8 @@ ZONE_ID="$(api_get "/api/v1/zones" | jq -r '[.zones[] | select(.state=="enabled"
 OFFERING_ID="$(api_get "/api/v1/instance-types" | jq -r '([.instance_types[] | select(.name=="small")][0] // .instance_types[0]).id // empty')"
 TEMPLATE_ID="$(api_get "/api/v1/templates" | jq -r '([.templates[] | select(.state=="ready" and .format=="raw" and .architecture=="amd64" and (.name | startswith("alpine")))][0] // [.templates[] | select(.state=="ready" and .format=="raw" and .architecture=="amd64")][0]).id // empty')"
 STORAGE_POOL_ID="$(api_get "/api/v1/zones/${ZONE_ID}/storage-pools" | jq -r '[.storage_pools[] | select(.state=="enabled")][0].id // empty')"
+ACTOR_ISSUER="$(api_get "/auth/me" | jq -r '.principal.issuer // .issuer // "urn:latticeve:local"' 2>/dev/null || echo "urn:latticeve:local")"
+[ -n "$ACTOR_ISSUER" ] || ACTOR_ISSUER="urn:latticeve:local"
 
 for pair in "PROJECT_ID:$PROJECT_ID" "ZONE_ID:$ZONE_ID" "OFFERING_ID:$OFFERING_ID" "TEMPLATE_ID:$TEMPLATE_ID" "STORAGE_POOL_ID:$STORAGE_POOL_ID"; do
   name="${pair%%:*}"
@@ -162,7 +164,8 @@ EOF
       ;;
     08-identity-access-ops)
       cat > "$target_file" <<EOF
-name_prefix = "tf-e2e-${suffix}"
+name_prefix   = "tf-e2e-${suffix}"
+member_issuer = "${ACTOR_ISSUER}"
 EOF
       ;;
     *)
