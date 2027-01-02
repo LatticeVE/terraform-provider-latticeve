@@ -42,7 +42,7 @@ variable "s3_access_key_id" {
 
 variable "target_enabled" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "enable_nfs_target" {

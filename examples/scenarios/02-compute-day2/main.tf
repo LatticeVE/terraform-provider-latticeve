@@ -140,6 +140,7 @@ resource "latticeve_vm" "direct_clone" {
   offering_id     = var.offering_id
   network_id      = latticeve_network.primary.id
   include_volumes = false
+  depends_on      = [latticeve_vm_snapshot.base]
 }
 
 resource "latticeve_iso" "installer" {
